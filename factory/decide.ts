@@ -1,13 +1,23 @@
 // The seam: every decision of the factory is made here. A snapshot of GitHub goes in, a list of actions comes out.
 // This file reads nothing and changes nothing; run.ts does both. Spec: docs/factory/spec.md, section 5, "Seam".
-import { type Handover, refuseCommits, type Task } from "./commits.ts";
+import { type Handover, refuseCommits } from "./commits.ts";
 import { quote } from "./quote.ts";
+import { type Evidence, judge } from "./verdict.ts";
 
-const trigger = "agent:tracer";
+/** The tasks that exist, and what differs between their claims. */
+export const tasks = {
+  tracer: { trigger: "agent:tracer", noun: "ticket", file: "ticket.md" },
+  review: { trigger: "agent:review", noun: "PR", file: "pull-request.md" },
+} as const;
+export type TaskName = keyof typeof tasks;
+
 const blocked = "agent:blocked";
 const needsHuman = "needs-a-human";
-/** Opens every comment about a run. GitHub does not show it, and it keeps the comment out of an agent's input. */
-const statusMarker = "<!-- factory:status -->";
+/** Opens everything posted about a run. GitHub does not show it, and it keeps the text out of an agent's input. */
+export const statusMarker = "<!-- factory:status -->";
+/** The line after it when a review failed. Counting these gives the tries so far. */
+const failedTryMarker = "<!-- factory:failed-try -->";
+const mostTries = 3;
 export const claimLabel = "agent:in-progress";
 
 /** The numeric id of a GitHub account. Null when GitHub names none, as for a deleted account, and then never trusted. */
@@ -30,47 +40,92 @@ export type Item = Written & {
   labelled: { label: string; by: Id }[];
   /** A PR whose branch is in a fork, or in a repository that is gone. */
   fromAnotherRepository: boolean;
+  /** Only on a PR. */
+  pullRequest?: PullRequest;
   comments: Written[];
 };
+
+export type PullRequest = {
+  /** Its id in GraphQL. */
+  id: string;
+  isDraft: boolean;
+  /** The newest commit of the branch it goes into. */
+  base: string;
+  /** The newest commit of its own branch. */
+  head: string;
+  toDefaultBranch: boolean;
+  /** The tickets in this repository that its merge closes. */
+  tickets: number[];
+};
+
+/** What the later jobs need to know about a claimed PR. The agent has no say in any of it. */
+export type ClaimedPullRequest = Omit<PullRequest, "toDefaultBranch"> & { failedTries: number };
+
+type Ticket = { number: number; item: Item };
 
 /** The owner's ids, and the App's bot apart from them: it may write text, but has fewer rights to start a run. */
 export type Trust = { owners: number[]; app: number };
 
+type Ended = {
+  stage: "publish";
+  runUrl: string;
+  /** False when the agent's job failed, was cancelled or never started. Then nothing it left behind counts. */
+  agentSucceeded: boolean;
+  /** As the agent's job handed it over, so its form is not known yet. */
+  answer: unknown;
+};
+
+// No labels after a run: the release must not depend on one more read that can fail.
+type TracerEnded = Ended & Handover & { task: "tracer" };
+type ReviewEnded = Ended & Evidence & { task: "review"; pullRequest: ClaimedPullRequest };
+
 export type Snapshot =
-  // No sender when another run or a schedule started this one: then the item's timeline alone says who did.
-  | { stage: "claim"; item: Item; sender?: number; trust: Trust }
-  // No labels here: the release must not depend on one more read that can fail.
-  | (Handover & {
-      stage: "publish";
-      task: Task;
-      runUrl: string;
-      /** False when the agent's job failed, was cancelled or never started. Then nothing it left behind counts. */
-      agentSucceeded: boolean;
-      /** As the agent's job handed it over, so its form is not known yet. */
-      answer: unknown;
-    });
+  | {
+      stage: "claim";
+      task: TaskName;
+      item: Item;
+      /** Those that the PR closes. */
+      tickets?: Ticket[];
+      /** None when another run or a schedule started this one: then the item's timeline alone says who did. */
+      sender?: number;
+      trust: Trust;
+    }
+  | TracerEnded
+  | ReviewEnded;
 
 /** Everything the factory can do. There is no approve and no merge. Later tasks add their kinds from the spec's list. */
 export type Action =
   /** The input is all the text an agent may read: file names, and what each holds. */
-  | { kind: "claim"; input: Record<string, string> }
+  | { kind: "claim"; input: Record<string, string>; pullRequest?: ClaimedPullRequest }
   | { kind: "release" }
   | { kind: "addLabel"; label: string }
   | { kind: "removeLabel"; label: string }
-  | { kind: "comment"; body: string };
+  | { kind: "comment"; body: string }
+  /** A review that only comments. GitHub refuses all of it for one comment it does not take: then the last body goes. */
+  | {
+      kind: "review";
+      commit: string;
+      body: string;
+      comments: { path: string; line: number; body: string }[];
+      bodyWithoutComments: string;
+    }
+  /** Takes the draft state off a PR. Carried out only when the review before it was posted. */
+  | { kind: "markReady"; id: string };
 
 export function decide(snapshot: Snapshot): Action[] {
-  return snapshot.stage === "claim" ? claim(snapshot) : publish(snapshot);
+  if (snapshot.stage === "claim") return claim(snapshot);
+  return snapshot.task === "review" ? publishReview(snapshot) : publishTracer(snapshot);
 }
 
-function claim({ item, sender, trust }: Extract<Snapshot, { stage: "claim" }>): Action[] {
+function claim({ task, item, tickets = [], sender, trust }: Extract<Snapshot, { stage: "claim" }>): Action[] {
+  const { trigger, noun, file } = tasks[task];
   if (!item.labels.includes(trigger) || item.labels.includes(claimLabel)) return [];
 
-  // Nobody else's comment reaches the agent, so nothing about it can refuse the item either.
-  const comments = item.comments.filter(
-    ({ author, body }) => isTrusted(author, trust) && !isStatus(author, body, trust),
-  );
-  const reason = refuseStart(item, sender, trust) ?? refuseText([item, ...comments], trust);
+  const comments = trustedComments(item, trust);
+  const reason =
+    refuseStart(task, item, sender, trust) ??
+    refuseText([item, ...comments], noun, trust) ??
+    refuseTickets(tickets, trust);
   if (reason)
     return [
       { kind: "removeLabel", label: trigger },
@@ -78,31 +133,64 @@ function claim({ item, sender, trust }: Extract<Snapshot, { stage: "claim" }>): 
       statusComment(`The factory refused this and took the label \`${trigger}\` off. ${reason}`),
     ];
 
-  const input = { "ticket.md": `# ${item.title}\n\n${item.body}\n` };
-  const commentFiles = comments.map(({ author, body }, index) => [
-    `comment-${index + 1}-${author === trust.app ? "factory" : "owner"}.md`,
-    `${body}\n`,
-  ]);
+  const input = { [file]: titleAndBody(item), ...commentFiles("", comments, trust) };
+  for (const { number, item } of tickets) {
+    input[`ticket-${number}.md`] = titleAndBody(item);
+    Object.assign(input, commentFiles(`ticket-${number}-`, trustedComments(item, trust), trust));
+  }
   const staleLabels = [blocked, needsHuman].filter((label) => item.labels.includes(label));
   return [
-    { kind: "claim", input: { ...input, ...Object.fromEntries(commentFiles) } },
+    { kind: "claim", input, ...(task === "review" && item.pullRequest && { pullRequest: claimed(item, item.pullRequest, trust) }) },
     ...[trigger, ...staleLabels].map((label): Action => ({ kind: "removeLabel", label })),
   ];
 }
 
-/** The App is no starter here: none of its hand-offs (spec, section 6, item 1) goes to the tracer. */
-function refuseStart(item: Item, sender: number | undefined, trust: Trust): string | undefined {
-  const latest = item.labelled.findLast((event) => event.label === trigger)?.by ?? null;
-  const starters = sender === undefined ? [latest] : [latest, sender];
-  if (!starters.every((id) => id !== null && trust.owners.includes(id))) return "Only the owner's label starts a run.";
-  if (item.fromAnotherRepository) return "This is a PR from a fork: its branch is not in this repository.";
+function claimed({ comments }: Item, pullRequest: PullRequest, trust: Trust): ClaimedPullRequest {
+  const { toDefaultBranch, ...facts } = pullRequest;
+  const failed = comments.filter(
+    ({ author, body }) => author === trust.app && body.startsWith(`${statusMarker}\n${failedTryMarker}\n`),
+  );
+  return { ...facts, failedTries: failed.length };
 }
 
-function refuseText(texts: Written[], trust: Trust): string | undefined {
+/** Nobody else's comment reaches the agent, so nothing about it can refuse the item either. */
+const trustedComments = ({ comments }: Item, trust: Trust) =>
+  comments.filter(({ author, body }) => isTrusted(author, trust) && !isStatus(author, body, trust));
+
+const titleAndBody = ({ title, body }: Item) => `# ${title}\n\n${body}\n`;
+
+function commentFiles(prefix: string, comments: Written[], trust: Trust): Record<string, string> {
+  const files = comments.map(({ author, body }, index) => [
+    `${prefix}comment-${index + 1}-${author === trust.app ? "factory" : "owner"}.md`,
+    `${body}\n`,
+  ]);
+  return Object.fromEntries(files);
+}
+
+function refuseStart(task: TaskName, item: Item, sender: number | undefined, trust: Trust): string | undefined {
+  // The App's one hand-off so far is the review of a PR that it opened itself: spec, section 6, item 1.
+  const handsOff = task === "review" && item.author === trust.app;
+  const permitted = handsOff ? [...trust.owners, trust.app] : trust.owners;
+  const latest = item.labelled.findLast((event) => event.label === tasks[task].trigger)?.by ?? null;
+  const starters = sender === undefined ? [latest] : [latest, sender];
+  if (!starters.every((id) => id !== null && permitted.includes(id))) return "Only the owner's label starts a run.";
+  if (item.fromAnotherRepository) return "This is a PR from a fork: its branch is not in this repository.";
+  if (task === "review" && !item.pullRequest?.toDefaultBranch)
+    return "It does not go into the default branch, and a review applies the standards of that branch.";
+}
+
+function refuseText(texts: Written[], noun: string, trust: Trust): string | undefined {
   if (!texts.every((text) => text.historyIsWhole))
-    return "Its history could not be read whole, so nobody can tell who wrote its text. Open a new ticket for this work.";
+    return `Its history could not be read whole, so nobody can tell who wrote its text. Open a new ${noun} for this work.`;
   if (!texts.every((text) => [text.author, ...text.editors].every((id) => isTrusted(id, trust))))
-    return "An outsider wrote or edited its text. To have this done, write your own ticket for it.";
+    return `An outsider wrote or edited its text. To have this done, write your own ${noun} for it.`;
+}
+
+function refuseTickets(tickets: Ticket[], trust: Trust): string | undefined {
+  for (const { number, item } of tickets) {
+    const reason = refuseText([item, ...trustedComments(item, trust)], "ticket", trust);
+    if (reason) return `The cause is ticket #${number}, which this PR closes. ${reason}`;
+  }
 }
 
 const isTrusted = (id: Id, trust: Trust) => id !== null && (id === trust.app || trust.owners.includes(id));
@@ -116,20 +204,22 @@ function statusComment(text: string, fromAgent?: string): Action {
   return { kind: "comment", body: `${statusMarker}\n${text}${quotation}` };
 }
 
-function publish({ runUrl, agentSucceeded, answer, task, ...handover }: Extract<Snapshot, { stage: "publish" }>): Action[] {
-  const link = `[Open the run](${runUrl})`;
+const linkTo = (runUrl: string) => `[Open the run](${runUrl})`;
+
+function publishTracer({ runUrl, agentSucceeded, answer, ...handover }: TracerEnded): Action[] {
+  const link = linkTo(runUrl);
   const block = (reason: string, fromAgent?: string): Action[] => [
     { kind: "release" },
     { kind: "addLabel", label: blocked },
     statusComment(
-      `${reason} The claim on this ticket is released. To try again, put the label \`${trigger}\` back. ${link}`,
+      `${reason} The claim on this ticket is released. To try again, put the label \`${tasks.tracer.trigger}\` back. ${link}`,
       fromAgent,
     ),
   ];
   if (!agentSucceeded) return block("The tracer's run did not succeed.");
   if (!isAnswer(answer)) return block("The agent's answer does not have the required form.");
   if (answer.outcome === "blocked") return block("The agent could not do it.", answer.summary);
-  const refusal = refuseCommits(handover, task);
+  const refusal = refuseCommits(handover, handover.task);
   if (refusal) return block(`The factory refused the agent's commits. ${refusal.reason}`, refusal.shown);
 
   const passed = `Commits that passed the checks: ${handover.commits.length}. The tracer pushes none.`;
@@ -142,4 +232,31 @@ function publish({ runUrl, agentSucceeded, answer, task, ...handover }: Extract<
 function isAnswer(answer: unknown): answer is { outcome: "done" | "blocked"; summary: string } {
   const { outcome, summary } = Object(answer);
   return (outcome === "done" || outcome === "blocked") && typeof summary === "string";
+}
+
+/** Posts the verdict and nothing else: commits that the agent may have made are left where they are. */
+function publishReview({ runUrl, agentSucceeded, answer, pullRequest, ...evidence }: ReviewEnded): Action[] {
+  const link = linkTo(runUrl);
+  const review = agentSucceeded
+    ? judge(answer, evidence, pullRequest, link)
+    : { refusal: "The review's run did not succeed." };
+  if (!("refusal" in review))
+    return [
+      { kind: "release" },
+      review,
+      ...(pullRequest.isDraft ? [{ kind: "markReady", id: pullRequest.id } as const] : []),
+    ];
+
+  const failedTries = pullRequest.failedTries + 1;
+  const stops = failedTries >= mostTries;
+  const next = stops
+    ? `That is failed try ${failedTries} on this PR, so the factory stops. Look at the runs first. For one more try,`
+    : `That is failed try ${failedTries} of ${mostTries}. To try again,`;
+  return [
+    { kind: "release" },
+    { kind: "addLabel", label: stops ? needsHuman : blocked },
+    statusComment(
+      `${failedTryMarker}\n${review.refusal} There is no verdict, and the claim is released. ${next} put the label \`${tasks.review.trigger}\` back. ${link}`,
+    ),
+  ];
 }

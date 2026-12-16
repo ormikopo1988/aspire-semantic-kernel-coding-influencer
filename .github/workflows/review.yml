@@ -1,0 +1,35 @@
+name: Review
+
+# A label on a PR gets it a cold review: one verdict, with comments beside the lines. It never approves or merges.
+# Spec: docs/factory/spec.md, step 11, and section 5, "Review". The three jobs are in run-task.yml.
+# pull_request_target takes this file, the factory's code and the prompt from the default branch. With pull_request, a
+# PR could bring its own version of them and read the secrets. So no step may run a file of the PR outside the agent's
+# sandbox. The claim refuses a PR from a fork.
+on:
+  pull_request_target:
+    types: [labeled]
+
+# Only for the checkouts. Every write uses the App's token.
+permissions:
+  contents: read
+
+# One run per PR, never cancelled. A run for another label gets a group of its own, so it never waits in this one.
+concurrency:
+  group: review-${{ github.event.label.name == 'agent:review' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review
+    # Every label on any PR starts this workflow, so the filter sits here.
+    if: github.event.label.name == 'agent:review'
+    uses: ./.github/workflows/run-task.yml
+    with:
+      task: review
+      number: ${{ github.event.pull_request.number }}
+      model: claude-sonnet-5-5
+      spend-limit-usd: '2'
+      time-limit-minutes: 30
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      FACTORY_ANTHROPIC_API_KEY: ${{ secrets.FACTORY_ANTHROPIC_API_KEY }}
