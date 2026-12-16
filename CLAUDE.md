@@ -19,37 +19,17 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 Run every command from the repository root. None of them needs Azure.
 
-**After changing a C# file**, in this order:
+In a fresh checkout, first: `npm ci --prefix factory`, which also switches on the commit hook, and `npm ci --prefix src/ChatApp.Client`.
 
-1. `dotnet test src/ChatApp.sln`
-2. `dotnet build src/ChatApp.sln`. Run it even when the tests pass: `dotnet test` compiles only `ChatApp.Tests` and the projects it references, so it stays green while any other project, such as `ChatApp.WebApi`, does not compile.
-3. `dotnet format src/ChatApp.sln --verify-no-changes --no-restore`
+1. While you work: `npm run check --prefix factory -- <id>...` runs only the checks you name, and `-- --list` names them all.
+2. Before you push, or report a change as done: `npm run check --prefix factory` runs every check. Warm, it takes about 45 s, and up to 95 s on a busy Windows machine.
 
-**After changing a frontend file** (`src/ChatApp.Client`), in this order:
+A failure comes with its fix. The PR check runs the same command.
 
-1. `npm run build --prefix src/ChatApp.Client`. This is the only type check: the solution build passes over TypeScript errors.
-2. `npm exec --prefix src/ChatApp.Client -- prettier --check src/ChatApp.Client/src`
-
-**After changing a TypeScript file in `factory/`**, in this order, with `npm ci --prefix factory` first in a fresh checkout:
-
-1. `npm run typecheck --prefix factory`
-2. `npm test --prefix factory`
-
-In a fresh checkout, run `npm ci --prefix src/ChatApp.Client` before any frontend command and before the solution build. `dotnet test` needs no Node.
-
-| Command | Windows, first / warm | Linux container, first / warm |
-| --- | --- | --- |
-| `npm ci` | 35 s / 22 s | 14 s / 3 s |
-| `dotnet test` | 75 s / 5 s | 62 s / 5 s |
-| `dotnet build` | 69 s / 5 s | 16 s / 3 s |
-| `npm run build` | 11 s / 8 s | 3 s / 3 s |
-| `dotnet format` | 13 s / 5 s | 8 s / 9 s |
-| `prettier --check` | 2 s / 1 s | under 1 s |
-
-A change is done when its checks pass, apart from these known failures. Each lasts until its ticket closes (`gh issue view <n>`):
+A change is done when every check passes. Two faults are known, and each lasts until its ticket closes (`gh issue view <n>`):
 
 - `npm run lint` stops at `Invalid option '--ext'`, before it reads any code: ticket #22. Until then there is no working lint.
-- The solution build warns NU1902, NU1903 and NU1904 about vulnerable packages: ticket #32. Any other warning is yours.
+- The solution build warns NU1902, NU1903 and NU1904 about vulnerable packages: ticket #32. Any other warning is yours. The checks print errors only, so after changing C# look for warnings with `dotnet build src/ChatApp.sln --no-incremental`.
 
 **The running app needs Azure.** `dotnet run` in `src/ChatApp.AppHost` creates Azure resources, so leave starting it to the owner. Prove behaviour with tests, and report any Azure behaviour as unchecked.
 
