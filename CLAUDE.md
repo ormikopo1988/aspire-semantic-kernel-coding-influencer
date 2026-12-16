@@ -30,6 +30,11 @@ Run every command from the repository root. None of them needs Azure.
 1. `npm run build --prefix src/ChatApp.Client`. This is the only type check: the solution build passes over TypeScript errors.
 2. `npm exec --prefix src/ChatApp.Client -- prettier --check src/ChatApp.Client/src`
 
+**After changing a TypeScript file in `factory/`**, in this order, with `npm ci --prefix factory` first in a fresh checkout:
+
+1. `npm run typecheck --prefix factory`
+2. `npm test --prefix factory`
+
 In a fresh checkout, run `npm ci --prefix src/ChatApp.Client` before any frontend command and before the solution build. `dotnet test` needs no Node.
 
 | Command | Windows, first / warm | Linux container, first / warm |
