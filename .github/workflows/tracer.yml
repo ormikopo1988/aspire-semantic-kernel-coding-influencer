@@ -1,6 +1,7 @@
 name: Tracer
 
-# The thinnest run of the factory, with no agent: claim a ticket, comment and release it. Spec: docs/factory/spec.md, step 8.
+# The thinnest run of the factory: claim a ticket, run the agent on it, comment and release it.
+# Spec: docs/factory/spec.md, steps 8 and 9.
 # The claim refuses a label or a text that is not trusted: section 6 of the spec, decided in factory/decide.ts.
 # GitHub starts this workflow only from the version on the default branch.
 on:
@@ -96,6 +97,7 @@ jobs:
           AGENT_FOLDER: ${{ runner.temp }}/agent
           ANSWER_SCHEMA: factory/tracer/${{ contains(github.event.issue.labels.*.name, 'tracer:bad-answer') && 'impossible' || 'answer' }}.schema.json
           ANTHROPIC_API_KEY: ${{ secrets.FACTORY_ANTHROPIC_API_KEY }}
+          INPUT_DIR: ${{ runner.temp }}/input
           MODEL: claude-sonnet-5-5
           PROMPT: factory/tracer/prompt.md
           # The first response alone costs more than the lower limit.

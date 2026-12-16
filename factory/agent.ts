@@ -3,7 +3,7 @@
 // Usage: node factory/agent.ts <the command that starts the harness>
 // Give this step the model key and never a GitHub token.
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { clean, cleanLines } from "./clean.ts";
 
@@ -27,8 +27,10 @@ const spendLimit = positive("SPEND_LIMIT_USD");
 const timeLimit = positive("TIME_LIMIT_MINUTES");
 const schema = readFileSync(setting("ANSWER_SCHEMA"), "utf8");
 const prompt = readFileSync(setting("PROMPT"), "utf8");
-// The ticket as it stood when the label was added.
-const { issue } = JSON.parse(readFileSync(setting("GITHUB_EVENT_PATH"), "utf8"));
+// The checked text that the claim saved: ticket.md and the trusted comments.
+const inputFolder = setting("INPUT_DIR");
+const inputNames = readdirSync(inputFolder).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+const texts = inputNames.map((name) => `<${name}>\n${readFileSync(join(inputFolder, name), "utf8")}</${name}>\n`);
 
 const maxAttempts = 3; // The first answer and two repairs.
 const folder = resolve(setting("AGENT_FOLDER"));
@@ -122,7 +124,7 @@ type Ending = {
 };
 
 async function work(): Promise<Ending> {
-  let input = `${prompt}\n<ticket>\n# ${issue.title}\n\n${issue.body ?? ""}\n</ticket>\n`;
+  let input = [prompt, ...texts].join("\n");
   let more = ["--tools", "Bash"];
   let costUsd = 0;
   for (let attempts = 1; ; attempts++) {
@@ -162,7 +164,8 @@ console.log(`Agent step: ${JSON.stringify(run)}`);
 const rows = Object.entries(run).map(([name, value]) => `| ${name} | ${value} |\n`);
 appendFileSync(setting("GITHUB_STEP_SUMMARY"), `| Agent step | |\n| --- | --- |\n${rows.join("")}`);
 if (outcome !== "valid") {
-  console.error(clean(`FAILED (${outcome}): ${reason}\n${harnessErrors}`, [modelKey]));
+  // As JSON on one line, so that no text of the agent starts a line, where the runner would read it as a command.
+  console.error(`FAILED (${outcome}): ${JSON.stringify(clean(`${reason}\n${harnessErrors}`, [modelKey]))}`);
   process.exitCode = 1;
 }
 

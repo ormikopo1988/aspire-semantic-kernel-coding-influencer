@@ -1,6 +1,6 @@
 // Runs agent.ts as the workflow does, as its own process, with a scripted harness in the place of Claude Code.
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -16,6 +16,7 @@ const turn = read("turns.json")[calls.length];
 calls.push({ args: process.argv.slice(2), variables: Object.keys(process.env), input: readFileSync(0, "utf8") });
 writeFileSync(file("calls.json"), JSON.stringify(calls));
 process.stdout.write(turn.lines.join("\\n") + (turn.hangs ? "" : "\\n"));
+process.stderr.write(turn.errors ?? "");
 if (turn.hangs) setInterval(() => {}, 1000);
 process.exitCode = turn.exitCode ?? 0;
 `;
@@ -23,7 +24,7 @@ process.exitCode = turn.exitCode ?? 0;
 const modelKey = "made-up-model-key-0123456789";
 const answer = { outcome: "done", summary: "Nothing to do." };
 
-type Turn = { lines: string[]; exitCode?: number; hangs?: boolean };
+type Turn = { lines: string[]; errors?: string; exitCode?: number; hangs?: boolean };
 type Call = { args: string[]; variables: string[]; input: string };
 
 const event = (fields: object) => JSON.stringify({ session_id: "session-1", ...fields });
@@ -47,7 +48,8 @@ beforeEach(() => {
   writeFileSync(join(folder, "harness.mjs"), fakeHarness);
   writeFileSync(join(folder, "prompt.md"), "Carry out the ticket.\n");
   writeFileSync(join(folder, "schema.json"), '{"type":"object"}');
-  writeFileSync(join(folder, "event.json"), '{"issue":{"title":"A test ticket","body":"Say \\"hi\\" & $(stop)"}}');
+  mkdirSync(join(folder, "input"));
+  writeFileSync(join(folder, "input", "ticket.md"), '# A test ticket\n\nSay "hi" & $(stop)\n');
 });
 
 afterEach(() => rmSync(folder, { recursive: true, maxRetries: 5 }));
@@ -61,10 +63,10 @@ async function run(turns: Turn[], settings: Record<string, string> = {}) {
     ANSWER_SCHEMA: join(folder, "schema.json"),
     ANTHROPIC_API_KEY: modelKey,
     APP_TOKEN: "an-app-token",
-    GITHUB_EVENT_PATH: join(folder, "event.json"),
     GITHUB_OUTPUT: join(folder, "output"),
     GITHUB_STEP_SUMMARY: join(folder, "summary"),
     GITHUB_TOKEN: "a-github-token",
+    INPUT_DIR: join(folder, "input"),
     MODEL: "claude-sonnet-5-5",
     PROMPT: join(folder, "prompt.md"),
     SPEND_LIMIT_USD: "0.50",
@@ -99,9 +101,11 @@ test("a valid answer becomes a file that later steps read as data, and the step 
   expect(calls).toHaveLength(1);
 });
 
-test("the ticket reaches the agent as written, through the input and not the command line", async () => {
+test("the checked text reaches the agent as written and in order, through the input and not the command line", async () => {
+  for (const number of [1, 2, 10]) writeFileSync(join(folder, "input", `comment-${number}-owner.md`), `Note ${number}\n`);
   const { calls } = await run([valid()]);
-  expect(calls[0]?.input).toContain('Carry out the ticket.\n\n<ticket>\n# A test ticket\n\nSay "hi" & $(stop)\n</ticket>');
+  expect(calls[0]?.input).toMatch(/^Carry out the ticket\.\n[^]*Note 1\n[^]*Note 2\n[^]*Note 10\n/);
+  expect(calls[0]?.input).toContain('<ticket.md>\n# A test ticket\n\nSay "hi" & $(stop)\n</ticket.md>');
   expect(calls[0]?.args.join(" ")).not.toContain("A test ticket");
 });
 
@@ -125,7 +129,7 @@ test("the agent's environment holds only the listed variables, and no GitHub tok
 test("commands run in a sandbox that must start, cannot be left, hides the key and reaches two registries", async () => {
   const { calls } = await run([valid()]);
   expect(JSON.parse(flag(calls[0], "--settings") ?? "")).toMatchObject({
-    permissions: { blockReadsOutsideWorkingDirectories: true },
+    permissions: { allow: ["Bash"], blockReadsOutsideWorkingDirectories: true },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
@@ -163,7 +167,7 @@ test("a run that reaches its spend limit stops there, fails the step and still s
   const { exitCode, calls, log, results, summary } = await run([overBudget, valid()]);
   expect(exitCode).toBe(1);
   expect(calls).toHaveLength(1);
-  expect(log).toContain("FAILED (over budget): Reached maximum budget ($0.5)");
+  expect(log).toContain('FAILED (over budget): "Reached maximum budget ($0.5)');
   expect(JSON.parse(results["run.json"] ?? "")).toMatchObject({ outcome: "over budget", costUsd: 0.53 });
   expect(summary).toContain("| costUsd | 0.53 |");
 });
@@ -178,7 +182,15 @@ test("an error from the model API fails the step with the harness's message, and
   const refused = { lines: [init, result({ is_error: true, result: "Invalid API key", total_cost_usd: 0 })], exitCode: 1 };
   const { exitCode, calls, log } = await run([refused, valid()]);
   expect({ exitCode, calls: calls.length }).toEqual({ exitCode: 1, calls: 1 });
-  expect(log).toContain("FAILED (failed): Invalid API key");
+  expect(log).toContain('FAILED (failed): "Invalid API key');
+});
+
+test("a harness that ends without a result fails the step, with its message in the log and its transcript kept", async () => {
+  const crashed = { lines: [init, toolResult("The last thing it did")], errors: "Out of memory", exitCode: 134 };
+  const { exitCode, calls, log, results } = await run([crashed, valid()]);
+  expect({ exitCode, calls: calls.length }).toEqual({ exitCode: 1, calls: 1 });
+  expect(log).toMatch(/FAILED \(failed\): "The harness gave no result\..*Out of memory/);
+  expect(results["transcript.jsonl"]).toContain("The last thing it did");
 });
 
 test("a harness that hangs is stopped at the time limit, and its transcript is kept", async () => {
@@ -217,9 +229,10 @@ test.for(planted)("%s is in none of the files and not in the log, and the text a
   expect(results["answer.json"]).toContain("It is ");
 });
 
-test("a key in the harness's own error is not in the log", async () => {
-  const { log } = await run([stopped("error_during_execution", `Bad key ${modelKey}`, 0)]);
+test("the harness's own error reaches the log without its key, and cannot give the runner a command", async () => {
+  const { log } = await run([stopped("error_during_execution", `Bad key ${modelKey}\n::add-mask::a`, 0)]);
   expect(log).toContain("Bad key [removed: known secret]");
+  expect(log).not.toMatch(/^::/m);
 });
 
 test("a secret that cleaning cannot take out fails the step, and no file is left to upload", async () => {
