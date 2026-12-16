@@ -1,10 +1,10 @@
 // The way of an agent's commits, with real repositories and bundles: from its work tree into a bundle, out of it on
 // another runner, and to the decision about them.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { decide } from "./decide.ts";
 import { bundleCommits, prepareWorkspace, readCommits } from "./git.ts";
 
@@ -46,8 +46,20 @@ function commit(files: Record<string, string>, message = "Change files"): string
   return agent("rev-parse", "HEAD");
 }
 
-beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "factory-git-"));
+/** What every test starts from. Made once and then copied, because git starts slowly on Windows. */
+let template: string;
+
+const place = (where: string) => {
+  folder = where;
+  agentCheckout = join(folder, "agent-checkout");
+  publishCheckout = join(folder, "publish-checkout");
+  workspace = join(folder, "workspace");
+  bundle = join(folder, "commits.bundle");
+};
+
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), "factory-git-template-"));
+  place(template);
   const origin = join(folder, "origin");
   mkdirSync(origin);
   run(origin, ["init", "--quiet", "--initial-branch=main"]);
@@ -58,12 +70,15 @@ beforeEach(() => {
     run(origin, ["commit", "--quiet", "--message", text]);
   }
   start = run(origin, ["rev-parse", "HEAD"]);
-  agentCheckout = join(folder, "agent-checkout");
-  publishCheckout = join(folder, "publish-checkout");
   for (const checkout of [agentCheckout, publishCheckout]) run(folder, ["clone", "--quiet", "--no-local", origin, checkout]);
-  workspace = join(folder, "workspace");
-  bundle = join(folder, "commits.bundle");
   prepareWorkspace(agentCheckout, workspace);
+});
+
+afterAll(() => rmSync(template, { recursive: true, maxRetries: 5 }));
+
+beforeEach(() => {
+  place(mkdtempSync(join(tmpdir(), "factory-git-")));
+  cpSync(template, folder, { recursive: true });
 });
 
 afterEach(() => rmSync(folder, { recursive: true, maxRetries: 5 }));
@@ -295,7 +310,7 @@ test("a commit beside a secret that was there before, or that takes it out, is h
   write(origin, { "docs/old.md": `First\n${secret}\n` });
   run(origin, ["add", "--all"]);
   run(origin, ["commit", "--quiet", "--message", "Leak"]);
-  run(agentCheckout, ["pull", "--quiet"]);
+  run(agentCheckout, ["pull", "--quiet", origin, "main"]);
   rmSync(workspace, { recursive: true, maxRetries: 5 });
   prepareWorkspace(agentCheckout, workspace);
   commit({ "docs/old.md": `Other\n${secret}\n` });

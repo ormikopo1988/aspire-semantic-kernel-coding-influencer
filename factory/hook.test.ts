@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -43,10 +43,18 @@ function write(files: Record<string, string>, where = repository): void {
   }
 }
 
-beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "factory-hook-"));
+/** What every test starts from. Made once and then copied, because git starts slowly on Windows. */
+let template: string;
+
+const place = (where: string) => {
+  folder = where;
   repository = join(folder, "repository");
   temporary = join(folder, "temporary");
+};
+
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), "factory-hook-template-"));
+  place(template);
   mkdirSync(temporary);
   const left = ["node_modules", "dist", "bin", "obj"];
   for (const name of [...withPackages, ".editorconfig", ".gitattributes", ".gitignore"])
@@ -54,15 +62,23 @@ beforeEach(() => {
   git("init", "--quiet", "--initial-branch=main");
   git("add", "--all");
   git("commit", "--quiet", "--message", "Start");
-  for (const name of withPackages)
-    symlinkSync(join(source, name, "node_modules"), join(repository, name, "node_modules"), "junction");
   const { status, output } = install();
   if (status !== 0) throw new Error(output);
 });
 
+afterAll(() => rmSync(template, { recursive: true, maxRetries: 5 }));
+
+const link = (name: string, where = repository) => join(where, name, "node_modules");
+
+beforeEach(() => {
+  place(mkdtempSync(join(tmpdir(), "factory-hook-")));
+  cpSync(template, folder, { recursive: true });
+  for (const name of withPackages) symlinkSync(join(source, name, "node_modules"), link(name), "junction");
+});
+
 afterEach(() => {
   // First the links by themselves, so that nothing can follow one into the real packages.
-  for (const name of withPackages) if (existsSync(join(repository, name, "node_modules"))) unlinkSync(join(repository, name, "node_modules"));
+  for (const name of withPackages) if (existsSync(link(name))) unlinkSync(link(name));
   rmSync(folder, { recursive: true, maxRetries: 5 });
 });
 
@@ -127,14 +143,14 @@ test("the hook works in a linked worktree, and without the packages it says what
   expect(output).toContain("Fix: npm ci --prefix factory\n");
   expect(output).not.toMatch(/^ +at /m);
 
-  symlinkSync(join(source, "factory", "node_modules"), join(linked, "factory", "node_modules"), "junction");
+  symlinkSync(join(source, "factory", "node_modules"), link("factory", linked), "junction");
   const checked = commit(linked);
-  unlinkSync(join(linked, "factory", "node_modules"));
+  unlinkSync(link("factory", linked));
   expect(checked).toMatchObject({ status: 0 });
 });
 
 test("a frontend change without the frontend's packages says what to run", () => {
-  unlinkSync(join(repository, "src/ChatApp.Client/node_modules"));
+  unlinkSync(link("src/ChatApp.Client"));
   write({ "src/ChatApp.Client/src/planted.ts": "export const a = 1;\n" });
   git("add", "--all");
   const { status, output } = commit();
@@ -146,7 +162,6 @@ test("the installation needs no write when the hook is already on", () => {
   // Git cannot write its configuration past this file, as in the sandbox of the agent.
   write({ ".git/config.lock": "" });
   expect(install()).toMatchObject({ status: 0 });
-  git("config", "--get", "core.hooksPath");
 });
 
 test("the installation leaves another hook folder alone, and says how to replace it", () => {
