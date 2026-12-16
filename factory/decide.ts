@@ -1,5 +1,7 @@
 // The seam: every decision of the factory is made here. A snapshot of GitHub goes in, a list of actions comes out.
 // This file reads nothing and changes nothing; run.ts does both. Spec: docs/factory/spec.md, section 5, "Seam".
+import { type Handover, refuseCommits, type Task } from "./commits.ts";
+import { quote } from "./quote.ts";
 
 const trigger = "agent:tracer";
 const blocked = "agent:blocked";
@@ -38,7 +40,15 @@ export type Snapshot =
   // No sender when another run or a schedule started this one: then the item's timeline alone says who did.
   | { stage: "claim"; item: Item; sender?: number; trust: Trust }
   // No labels here: the release must not depend on one more read that can fail.
-  | { stage: "publish"; succeeded: boolean; runUrl: string };
+  | (Handover & {
+      stage: "publish";
+      task: Task;
+      runUrl: string;
+      /** False when the agent's job failed, was cancelled or never started. Then nothing it left behind counts. */
+      agentSucceeded: boolean;
+      /** As the agent's job handed it over, so its form is not known yet. */
+      answer: unknown;
+    });
 
 /** Everything the factory can do. There is no approve and no merge. Later tasks add their kinds from the spec's list. */
 export type Action =
@@ -50,7 +60,7 @@ export type Action =
   | { kind: "comment"; body: string };
 
 export function decide(snapshot: Snapshot): Action[] {
-  return snapshot.stage === "claim" ? claim(snapshot) : publish(snapshot.succeeded, snapshot.runUrl);
+  return snapshot.stage === "claim" ? claim(snapshot) : publish(snapshot);
 }
 
 function claim({ item, sender, trust }: Extract<Snapshot, { stage: "claim" }>): Action[] {
@@ -99,17 +109,37 @@ const isTrusted = (id: Id, trust: Trust) => id !== null && (id === trust.app || 
 
 // Only the App's own comments count: the owner may quote the marker.
 const isStatus = (author: Id, body: string, trust: Trust) => author === trust.app && body.startsWith(statusMarker);
-const statusComment = (text: string): Action => ({ kind: "comment", body: `${statusMarker}\n${text}` });
 
-function publish(succeeded: boolean, runUrl: string): Action[] {
+/** Whatever the agent wrote goes into the second text, and never into the first. */
+function statusComment(text: string, fromAgent?: string): Action {
+  const quotation = fromAgent === undefined ? "" : `\n\nFrom the agent:\n\n${quote(fromAgent)}`;
+  return { kind: "comment", body: `${statusMarker}\n${text}${quotation}` };
+}
+
+function publish({ runUrl, agentSucceeded, answer, task, ...handover }: Extract<Snapshot, { stage: "publish" }>): Action[] {
   const link = `[Open the run](${runUrl})`;
-  if (succeeded)
-    return [{ kind: "release" }, statusComment(`The tracer claimed this ticket and released it again. ${link}`)];
-  return [
+  const block = (reason: string, fromAgent?: string): Action[] => [
     { kind: "release" },
     { kind: "addLabel", label: blocked },
     statusComment(
-      `The tracer's run did not succeed, and its claim on this ticket is released. To try again, put the label \`${trigger}\` back. ${link}`,
+      `${reason} The claim on this ticket is released. To try again, put the label \`${trigger}\` back. ${link}`,
+      fromAgent,
     ),
   ];
+  if (!agentSucceeded) return block("The tracer's run did not succeed.");
+  if (!isAnswer(answer)) return block("The agent's answer does not have the required form.");
+  if (answer.outcome === "blocked") return block("The agent could not do it.", answer.summary);
+  const refusal = refuseCommits(handover, task);
+  if (refusal) return block(`The factory refused the agent's commits. ${refusal.reason}`, refusal.shown);
+
+  const passed = `Commits that passed the checks: ${handover.commits.length}. The tracer pushes none.`;
+  return [
+    { kind: "release" },
+    statusComment(`The tracer claimed this ticket and released it again. ${passed} ${link}`, answer.summary),
+  ];
+}
+
+function isAnswer(answer: unknown): answer is { outcome: "done" | "blocked"; summary: string } {
+  const { outcome, summary } = Object(answer);
+  return (outcome === "done" || outcome === "blocked") && typeof summary === "string";
 }

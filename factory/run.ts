@@ -1,9 +1,11 @@
 // The thin layer around decide.ts: reads GitHub into a snapshot, and carries out the actions that come back.
 // The workflow runs it with Node alone, so it must not import a package.
 // Usage: node factory/run.ts <claim|publish>
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { lintSettings } from "./commits.ts";
 import { type Action, claimLabel, decide, type Snapshot } from "./decide.ts";
+import { readCommits } from "./git.ts";
 import { readItem } from "./item.ts";
 
 function setting(name: string): string {
@@ -60,14 +62,35 @@ async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
       const [app] = ids("FACTORY_APP_ID");
       return { stage, item, sender, trust: { owners: ids("FACTORY_TRUSTED_IDS"), app } };
     }
-    case "publish":
+    case "publish": {
+      // A checkout of main, where the script itself comes from.
+      const checkout = setting("CHECKOUT");
+      const results = setting("RESULTS_DIR");
+      const start = setting("START_COMMIT");
+      const agentSucceeded = setting("AGENT_RESULT") === "success";
       return {
         stage,
-        succeeded: setting("JOB_STATUS") === "success",
+        task: "tracer",
         runUrl: `${setting("GITHUB_SERVER_URL")}/${repository}/actions/runs/${setting("GITHUB_RUN_ID")}`,
+        agentSucceeded,
+        answer: agentSucceeded ? readAnswer(join(results, "answer.json")) : undefined,
+        start,
+        commits: agentSucceeded ? readCommits(checkout, join(results, "commits.bundle"), start) : [],
+        lintSettingsAreMerged: existsSync(join(checkout, lintSettings)),
       };
+    }
     default:
       throw new Error("Usage: node factory/run.ts <claim|publish>");
+  }
+}
+
+/** The answer as the agent's job left it. One that cannot be read must not stop the release, so it is undefined. */
+function readAnswer(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    console.error("FAILED: reading the agent's answer:", JSON.stringify(String(error)));
+    return undefined;
   }
 }
 

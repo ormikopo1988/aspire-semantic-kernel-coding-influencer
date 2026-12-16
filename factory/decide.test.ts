@@ -128,9 +128,11 @@ test("hands over the comments of the owner and the App, in order, and leaves out
 });
 
 test("leaves out the factory's own status comments, after success, failure and refusal", () => {
+  const answer = { outcome: "done", summary: "Corrected the typo." };
+  const run = { stage: "publish", task: "tracer", runUrl: "https://example.test/runs/1", start: "a" } as const;
   const statuses = [
-    ...decide({ stage: "publish", succeeded: true, runUrl: "https://example.test/runs/1" }),
-    ...decide({ stage: "publish", succeeded: false, runUrl: "https://example.test/runs/1" }),
+    ...decide({ ...run, agentSucceeded: true, answer, commits: [], lintSettingsAreMerged: true }),
+    ...decide({ ...run, agentSucceeded: false, answer, commits: [], lintSettingsAreMerged: true }),
     ...claim({ author: outsider }),
   ].filter((action) => action.kind === "comment");
   expect(statuses).toHaveLength(3);
@@ -159,26 +161,5 @@ test("takes the label of an earlier refusal off when the owner starts a run agai
     claimed,
     { kind: "removeLabel", label: "agent:tracer" },
     { kind: "removeLabel", label: "needs-a-human" },
-  ]);
-});
-
-test("releases the claim and says so when the run succeeded", () => {
-  expect(decide({ stage: "publish", succeeded: true, runUrl: "https://example.test/runs/1" })).toEqual([
-    { kind: "release" },
-    {
-      kind: "comment",
-      body: "<!-- factory:status -->\nThe tracer claimed this ticket and released it again. [Open the run](https://example.test/runs/1)",
-    },
-  ]);
-});
-
-test("releases the claim when the run failed, blocks the ticket and says which label to put back", () => {
-  expect(decide({ stage: "publish", succeeded: false, runUrl: "https://example.test/runs/1" })).toEqual([
-    { kind: "release" },
-    { kind: "addLabel", label: "agent:blocked" },
-    {
-      kind: "comment",
-      body: "<!-- factory:status -->\nThe tracer's run did not succeed, and its claim on this ticket is released. To try again, put the label `agent:tracer` back. [Open the run](https://example.test/runs/1)",
-    },
   ]);
 });

@@ -1,13 +1,14 @@
 // Runs agent.ts as the workflow does, as its own process, with a scripted harness in the place of Claude Code.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Plays one turn of turns.json per start, and adds how it was started to calls.json. Both lie beside it, because
 // agent.ts passes on no variable that could point to them.
 const fakeHarness = `
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const file = (name) => import.meta.dirname + "/" + name;
 const read = (name) => JSON.parse(readFileSync(file(name), "utf8"));
@@ -15,6 +16,7 @@ const calls = existsSync(file("calls.json")) ? read("calls.json") : [];
 const turn = read("turns.json")[calls.length];
 calls.push({ args: process.argv.slice(2), variables: Object.keys(process.env), input: readFileSync(0, "utf8") });
 writeFileSync(file("calls.json"), JSON.stringify(calls));
+for (const command of turn.commands ?? []) execFileSync("git", command, { stdio: "pipe" });
 process.stdout.write(turn.lines.join("\\n") + (turn.hangs ? "" : "\\n"));
 process.stderr.write(turn.errors ?? "");
 if (turn.hangs) setInterval(() => {}, 1000);
@@ -24,7 +26,8 @@ process.exitCode = turn.exitCode ?? 0;
 const modelKey = "made-up-model-key-0123456789";
 const answer = { outcome: "done", summary: "Nothing to do." };
 
-type Turn = { lines: string[]; errors?: string; exitCode?: number; hangs?: boolean };
+/** The commands are git's, in the workspace, as an agent would run them. */
+type Turn = { commands?: string[][]; lines: string[]; errors?: string; exitCode?: number; hangs?: boolean };
 type Call = { args: string[]; variables: string[]; input: string };
 
 const event = (fields: object) => JSON.stringify({ session_id: "session-1", ...fields });
@@ -41,10 +44,18 @@ const stopped = (subtype: string, error: string, cost: number): Turn => ({
 });
 const invalid = (cost: number) => stopped("error_max_structured_output_retries", "/outcome: must be equal to one", cost);
 
+vi.setConfig({ testTimeout: 30_000 }); // Git starts slowly on Windows.
+
 let folder: string;
+
+const git = (where: string, ...args: string[]) => execFileSync("git", args, { cwd: where, encoding: "utf8", stdio: "pipe" });
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "factory-agent-"));
+  const checkout = join(folder, "checkout");
+  git(folder, "init", "--quiet", checkout);
+  const author = ["-c", "user.name=Someone", "-c", "user.email=someone@example.test"];
+  git(checkout, ...author, "commit", "--quiet", "--allow-empty", "--message", "The starting commit");
   writeFileSync(join(folder, "harness.mjs"), fakeHarness);
   writeFileSync(join(folder, "prompt.md"), "Carry out the ticket.\n");
   writeFileSync(join(folder, "schema.json"), '{"type":"object"}');
@@ -63,6 +74,7 @@ async function run(turns: Turn[], settings: Record<string, string> = {}) {
     ANSWER_SCHEMA: join(folder, "schema.json"),
     ANTHROPIC_API_KEY: modelKey,
     APP_TOKEN: "an-app-token",
+    CHECKOUT: join(folder, "checkout"),
     GITHUB_OUTPUT: join(folder, "output"),
     GITHUB_STEP_SUMMARY: join(folder, "summary"),
     GITHUB_TOKEN: "a-github-token",
@@ -241,4 +253,31 @@ test("a secret that cleaning cannot take out fails the step, and no file is left
   expect(exitCode).toBe(1);
   expect(output).toBe("");
   expect(results).toEqual({});
+});
+
+const commit = (message: string) => ["commit", "--quiet", "--allow-empty", "--message", message];
+
+test("the agent's commits become a bundle on top of the starting commit, beside its answer", async () => {
+  const { exitCode, log, results } = await run([{ ...valid(), commands: [commit("One"), commit("Two")] }]);
+  expect(exitCode).toBe(0);
+  expect(Object.keys(results).sort()).toEqual(["answer.json", "commits.bundle", "run.json", "transcript.jsonl"]);
+  expect(log).toContain("Commits: 2");
+  const checkout = join(folder, "checkout");
+  const start = git(checkout, "rev-parse", "HEAD").trim();
+  expect(git(checkout, "bundle", "verify", join(folder, "agent", "results", "commits.bundle"))).toContain(start);
+});
+
+test("a run that did not end well hands over no commits", async () => {
+  const { exitCode, results } = await run([{ ...stopped("error_max_budget_usd", "Over", 0.5), commands: [commit("One")] }]);
+  expect(exitCode).toBe(1);
+  expect(Object.keys(results).sort()).toEqual(["run.json", "transcript.jsonl"]);
+});
+
+test("commits with the model key in them fail the step, and only the cleaned files are left to upload", async () => {
+  const { exitCode, output, log, results } = await run([{ ...valid(), commands: [commit(`It is ${modelKey}`)] }]);
+  expect(exitCode).toBe(1);
+  expect(output).toBe("cleaned=true\n");
+  expect(log).toContain("The agent's commits hold a secret");
+  expect(log).not.toContain(modelKey);
+  expect(Object.keys(results).sort()).toEqual(["answer.json", "run.json", "transcript.jsonl"]);
 });
