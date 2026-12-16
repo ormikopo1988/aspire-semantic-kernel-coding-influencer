@@ -1,8 +1,9 @@
 // The seam: every decision of the factory is made here. A snapshot of GitHub goes in, a list of actions comes out.
 // This file reads nothing and changes nothing; run.ts does both. Spec: docs/factory/spec.md, section 5, "Seam".
 import { type Handover, refuseCommits } from "./commits.ts";
+import { fixTitle, refuseFixes } from "./fixes.ts";
 import { quote } from "./quote.ts";
-import { type Evidence, judge } from "./verdict.ts";
+import { type Evidence, type Fixes, judge, writeReview } from "./verdict.ts";
 
 /** The tasks that exist, and what differs between their claims. */
 export const tasks = {
@@ -55,13 +56,19 @@ export type PullRequest = {
   base: string;
   /** The newest commit of its own branch. */
   head: string;
+  /** The name of its own branch. */
+  branch: string;
   toDefaultBranch: boolean;
   /** The tickets in this repository that its merge closes. */
   tickets: number[];
 };
 
 /** What the later jobs need to know about a claimed PR. The agent has no say in any of it. */
-export type ClaimedPullRequest = Omit<PullRequest, "toDefaultBranch"> & { failedTries: number };
+export type ClaimedPullRequest = Omit<PullRequest, "toDefaultBranch"> & {
+  /** Whether the App opened it. Nothing is pushed to any other PR. */
+  openedByFactory: boolean;
+  failedTries: number;
+};
 
 type Ticket = { number: number; item: Item };
 
@@ -79,7 +86,15 @@ type Ended = {
 
 // Labels may be missing after a run: the release must not depend on one more read that can fail.
 type TicketEnded = Ended & Handover & { task: "tracer" | "implement" };
-type ReviewEnded = Ended & Evidence & { task: "review"; pullRequest: ClaimedPullRequest };
+type ReviewEnded = Ended &
+  Evidence &
+  Pick<Handover, "commits" | "lintSettingsAreMerged"> & {
+    task: "review";
+    runId: string;
+    /** The PR's. */
+    number: number;
+    pullRequest: ClaimedPullRequest;
+  };
 
 export type Snapshot =
   | {
@@ -112,7 +127,24 @@ export type Action =
       bodyWithoutComments: string;
     }
   /** Takes the draft state off a PR. Carried out only when the review before it was posted. */
-  | { kind: "markReady"; id: string };
+  | { kind: "markReady"; id: string }
+  /**
+   * Puts an agent's commits onto a branch. Of each commit only the files are kept: its message is the one given here, and
+   * its author is the App. The branch must be at the start, or must not exist when it is to be a new one.
+   */
+  | {
+      kind: "push";
+      branch: string;
+      isNew: boolean;
+      /** The commit that the first one builds on. */
+      start: string;
+      commits: { id: string; message: string }[];
+      ifPushed: Action[];
+      /** When the branch was elsewhere, or GitHub did not take the push. */
+      ifNot: Action[];
+    }
+  /** Asks to merge one branch of this repository into another. */
+  | { kind: "openDraftPr"; branch: string; base: string; title: string; body: string };
 
 export function decide(snapshot: Snapshot): Action[] {
   if (snapshot.stage === "claim") return claim(snapshot);
@@ -147,12 +179,12 @@ function claim({ task, item, tickets = [], sender, trust }: Extract<Snapshot, { 
   ];
 }
 
-function claimed({ comments }: Item, pullRequest: PullRequest, trust: Trust): ClaimedPullRequest {
+function claimed({ author, comments }: Item, pullRequest: PullRequest, trust: Trust): ClaimedPullRequest {
   const { toDefaultBranch, ...facts } = pullRequest;
   const failed = comments.filter(
     ({ author, body }) => author === trust.app && body.startsWith(`${statusMarker}\n${failedTryMarker}\n`),
   );
-  return { ...facts, failedTries: failed.length };
+  return { ...facts, openedByFactory: author === trust.app, failedTries: failed.length };
 }
 
 /** Nobody else's comment reaches the agent, so nothing about it can refuse the item either. */
@@ -236,18 +268,16 @@ function isAnswer(answer: unknown): answer is { outcome: "done" | "blocked"; sum
   return (outcome === "done" || outcome === "blocked") && typeof summary === "string";
 }
 
-/** Posts the verdict and nothing else: commits that the agent may have made are left where they are. */
-function publishReview({ runUrl, agentSucceeded, answer, pullRequest, ...evidence }: ReviewEnded): Action[] {
+/** Posts the verdict, after the agent's fixes are pushed when the PR is the factory's own. */
+function publishReview(ended: ReviewEnded): Action[] {
+  const { runUrl, agentSucceeded, pullRequest } = ended;
   const link = linkTo(runUrl);
-  const review = agentSucceeded
-    ? judge(answer, evidence, pullRequest, link)
-    : { refusal: "The review's run did not succeed." };
-  if (!("refusal" in review))
-    return [
-      { kind: "release" },
-      review,
-      ...(pullRequest.isDraft ? [{ kind: "markReady", id: pullRequest.id } as const] : []),
-    ];
+  const review = agentSucceeded ? judge(ended.answer, ended) : { refusal: "The review's run did not succeed." };
+  if (!("refusal" in review)) {
+    const named = review.findings.flatMap(({ fix }) => fix ?? []);
+    const verdict = (fixes: Fixes) => writeReview(review, ended.changedLines, pullRequest, link, fixes);
+    return [{ kind: "release" }, ...publishFixes(ended, named, verdict)];
+  }
 
   const failedTries = pullRequest.failedTries + 1;
   const stops = failedTries >= mostTries;
@@ -260,5 +290,53 @@ function publishReview({ runUrl, agentSucceeded, answer, pullRequest, ...evidenc
     statusComment(
       `${failedTryMarker}\n${review.refusal} There is no verdict, and the claim is released. ${next} put the label \`${tasks.review.trigger}\` back. ${link}`,
     ),
+  ];
+}
+
+/** The verdict, whose text depends on where the fixes end up, and the fixes before it. */
+function publishFixes(ended: ReviewEnded, named: number[], verdict: (fixes: Fixes) => Action): Action[] {
+  const { runUrl, runId, number, commits, lintSettingsAreMerged, changedLines } = ended;
+  const { id, isDraft, head: start, branch, openedByFactory } = ended.pullRequest;
+  const ready: Action[] = isDraft ? [{ kind: "markReady", id }] : [];
+  if (!openedByFactory || commits.length === 0) return [verdict({}), ...ready];
+  if (commits === "unreadable") return [verdict({ refusal: { reason: "They could not be read." } }), ...ready];
+  const refusal = refuseFixes({ start, commits, lintSettingsAreMerged }, named, changedLines);
+  if (refusal) return [verdict({ refusal }), ...ready];
+
+  // Nothing of the agent's message is kept. It could close a ticket, mention someone, name another author, or hold a
+  // "[skip ci]", with which GitHub never starts the PR check.
+  const fixes = commits.map((commit, index) => ({
+    id: commit.id,
+    message: `${fixTitle(index + 1, commits.length)}\n\nThe run that made it: ${runUrl}\n`,
+  }));
+  const link = linkTo(runUrl);
+  const fallback = `agent/review-${number}-${runId}`;
+  const draft: Action = {
+    kind: "openDraftPr",
+    branch: fallback,
+    base: branch,
+    title: `Small corrections from the review of #${number}`,
+    body: `The review of #${number} made these on commit ${start.slice(0, 7)}, and they could not go onto the branch of that PR. To take them, merge this into it. To leave them, close this. ${link}`,
+  };
+  const notice = [
+    "The review's fixes could not go onto this branch. Most likely it got another commit during the review.",
+    `Look for them in a draft PR from the branch \`${fallback}\`, and merge or close that one.`,
+    `For a new review, put the label \`${tasks.review.trigger}\` back. ${link}`,
+  ];
+  return [
+    {
+      kind: "push",
+      branch,
+      isNew: false,
+      start,
+      commits: fixes,
+      ifPushed: [verdict({ place: "on this branch" }), ...ready],
+      ifNot: [
+        { kind: "push", branch: fallback, isNew: true, start, commits: fixes, ifPushed: [draft], ifNot: [] },
+        { kind: "addLabel", label: blocked },
+        statusComment(notice.join(" ")),
+        verdict({ place: `in the draft PR from \`${fallback}\`` }),
+      ],
+    },
   ];
 }

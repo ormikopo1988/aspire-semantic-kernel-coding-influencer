@@ -1,6 +1,7 @@
 name: Review
 
 # A label on a PR gets it a cold review: one verdict, with comments beside the lines. It never approves or merges.
+# On a PR that the App opened, it also pushes small fixes. Nothing is pushed to any other PR.
 # Spec: docs/factory/spec.md, step 11, and section 5, "Review". The three jobs are in run-task.yml.
 # pull_request_target takes this file, the factory's code and the prompt from the default branch. With pull_request, a
 # PR could bring its own version of them and read the secrets. So no step may run a file of the PR outside the agent's

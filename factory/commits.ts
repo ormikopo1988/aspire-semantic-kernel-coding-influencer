@@ -2,12 +2,24 @@
 // Spec: docs/factory/spec.md, section 6, item 8.
 import { zoneJudge } from "./zones.ts";
 
+/**
+ * Lines that a commit puts in the place of others, counted from 1. Where a side has no lines, its place is right after
+ * the line it names: the way git writes it.
+ */
+export type Hunk = { from: number; lines: number; newFrom: number; newLines: number };
+
+/** The hunks are read only for a review, whose fixes are held to the PR's own lines. */
+export type Change = { path: string; mode: string; hunks?: Hunk[] };
+
 export type Commit = {
   id: string;
   parents: string[];
   /** Every path that this commit alone changes, and what is there after it. A moved file is two: gone here, new there. */
-  changes: { path: string; mode: string }[];
+  changes: Change[];
 };
+
+/** Why commits may not be pushed, and what shows it, in the agent's own words. */
+export type Refusal = { reason: string; shown?: string };
 
 /** The tasks whose agents hand over commits. */
 export type Task = "tracer" | "review" | "implement" | "retro";
@@ -51,11 +63,11 @@ const plainName = /^[\w .,@()[\]{}#$!%&'+=-]*[\w,@()[\]{}#$!%&'+=-]$/;
 const isPlain = (path: string) =>
   path.split("/").every((name) => plainName.test(name) && name.toLowerCase() !== ".git");
 
-/** Why none of these commits may be pushed, with what shows it in the agent's own words. Nothing when they may be. */
+/** Why none of these commits may be pushed. Nothing when they may be. */
 export function refuseCommits(
   { start, commits, lintSettingsAreMerged, zones, labels }: Handover,
   task: Task,
-): { reason: string; shown?: string } | undefined {
+): Refusal | undefined {
   if (commits === "unreadable") return { reason: "They could not be read on top of the starting commit." };
 
   // One line also means no merge, which could hide a change from a look at its first parent.

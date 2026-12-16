@@ -183,6 +183,8 @@ jobs:
           INPUT_DIR: ${{ runner.temp }}/input
           MODEL: ${{ inputs.model }}
           PROMPT: factory/${{ inputs.task }}/prompt.md
+          # Only on a PR that the App opened: there the agent may also fix.
+          PROMPT_PART: ${{ fromJSON(needs.claim.outputs.pull-request || '{}').openedByFactory && format('factory/{0}/fix.md', inputs.task) || '' }}
           SPEND_LIMIT_USD: ${{ inputs.spend-limit-usd }}
           TIME_LIMIT_MINUTES: ${{ inputs.time-limit-minutes }}
         run: node factory/agent.ts "$GITHUB_WORKSPACE/factory/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
@@ -226,7 +228,7 @@ jobs:
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-issues: write
           permission-pull-requests: ${{ inputs.task == 'review' && 'write' || '' }}
-          # Only because GitHub wants it for taking the draft state off a PR. Nothing here pushes.
+          # For pushing the fixes to the factory's own PR. GitHub also wants it for taking the draft state off any PR.
           permission-contents: ${{ inputs.task == 'review' && 'write' || '' }}
 
       - name: Fetch the agent's results
@@ -237,12 +239,15 @@ jobs:
           path: ${{ runner.temp }}/results
 
       # always(): whatever is missing, the claim is released. The results are data here: nothing of them is run or
-      # checked out, and the starting commit comes from GitHub.
+      # checked out, and the starting commit comes from GitHub. Of the git commands, only the push gets the token.
       - name: Check the results, publish them and release the claim
         if: always()
         env:
           AGENT_RESULT: ${{ needs.agent.result }}
+          # With the id below, the name that commits are pushed under.
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           CHECKOUT: ${{ github.workspace }}
           ISSUE_NUMBER: ${{ inputs.number }}
           TASK: ${{ inputs.task }}

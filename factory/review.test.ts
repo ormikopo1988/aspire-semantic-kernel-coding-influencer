@@ -21,6 +21,7 @@ const pullRequest: PullRequest = {
   isDraft: true,
   base: "b".repeat(40),
   head: "c".repeat(40),
+  branch: "greeting",
   toDefaultBranch: true,
   tickets: [12],
 };
@@ -66,7 +67,9 @@ test("claims a PR with its text, the ticket it closes and the trusted comments o
         isDraft: true,
         base: "b".repeat(40),
         head: "c".repeat(40),
+        branch: "greeting",
         tickets: [12],
+        openedByFactory: false,
         failedTries: 0,
       },
     },
@@ -100,7 +103,8 @@ test("refuses a PR for an outsider's hand in the ticket it closes, and says whic
 
 type Publish = Extract<Snapshot, { stage: "publish"; task: "review" }>;
 
-const claimedPr = { id: "PR_1", isDraft: true, base: "b".repeat(40), head: "c".repeat(40), tickets: [12], failedTries: 0 };
+const { toDefaultBranch, ...facts } = pullRequest;
+const claimedPr = { ...facts, openedByFactory: false, failedTries: 0 };
 const standards = "# Standards\n\n## 1. Say it once\n\nNo text is written twice.\n";
 const finding = { section: "standards", file: "src/a.ts", line: 3, text: "Rule 1: this is said twice." };
 const answer = { verdict: "findings", summary: "One rule is broken.", findings: [finding], missingRules: [] };
@@ -113,8 +117,12 @@ function publish(changes: Partial<Publish> = {}): Action[] {
     task: "review",
     runUrl: "https://example.test/runs/1",
     agentSucceeded: true,
+    runId: "1",
+    number: 7,
     answer,
     pullRequest: claimedPr,
+    commits: [],
+    lintSettingsAreMerged: false,
     standards,
     toolOutputs: ["src/a.ts | 2 ++", standards.trimEnd()],
     changedLines: new Map([["src/a.ts", [3, 4]]]),

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { lintSettings } from "./commits.ts";
 import { type Action, claimLabel, type ClaimedPullRequest, decide, type Snapshot, type TaskName, tasks } from "./decide.ts";
 import { readChangedLines, readToolOutputs } from "./evidence.ts";
-import { git, readCommits } from "./git.ts";
+import { ensureCommit, git, pushCommit, readCommits, rewriteCommits } from "./git.ts";
 import { readItem } from "./item.ts";
 
 function setting(name: string): string {
@@ -34,6 +34,7 @@ function readTask(): TaskName {
 
 const repository = setting("GITHUB_REPOSITORY");
 const repositoryUrl = `${setting("GITHUB_API_URL")}/repos/${repository}`;
+const gitUrl = `${setting("GITHUB_SERVER_URL")}/${repository}.git`;
 /** The ticket or the PR of this run. To GitHub's labels and comments, a PR is an issue too. */
 const issue = `${repositoryUrl}/issues/${setting("ISSUE_NUMBER")}`;
 
@@ -90,6 +91,33 @@ async function markReady(id: string) {
   if (errors) throw new Error(`Taking the draft state off failed: ${JSON.stringify(errors)}`);
 }
 
+/** The newest commit of a branch, or nothing when there is no such branch. */
+async function readTip(branch: string): Promise<string | undefined> {
+  const path = `/git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
+  try {
+    const response = await call("GET", path, undefined, repositoryUrl);
+    return (await response.json()).object.sha;
+  } catch (error) {
+    if (error instanceof Refused && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+/** Says whether the commits are on the branch now. */
+async function push({ branch, isNew, start, commits }: Extract<Action, { kind: "push" }>): Promise<boolean> {
+  // Git refuses to push over a commit that is new. It would not notice that one was taken back, and bring it back.
+  const tip = await readTip(branch);
+  if (tip !== (isNew ? undefined : start)) {
+    console.log(`Nothing is pushed to ${JSON.stringify(branch)}, which is at ${tip ?? "no commit"}.`);
+    return false;
+  }
+  const name = `${setting("APP_SLUG")}[bot]`;
+  const author = { name, email: `${ids("FACTORY_APP_ID")[0]}+${name}@users.noreply.github.com` };
+  const checkout = setting("CHECKOUT");
+  pushCommit(checkout, gitUrl, rewriteCommits(checkout, start, commits, author), branch, setting("APP_TOKEN"));
+  return true;
+}
+
 async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
   if (stage === "claim") return readClaim(readTask());
   if (stage === "publish") return readEnding(readTask());
@@ -113,6 +141,8 @@ async function readEnding(task: TaskName): Promise<Snapshot> {
   const results = setting("RESULTS_DIR");
   const agentSucceeded = setting("AGENT_RESULT") === "success";
   const readResult = (name: string) => readFileSync(join(results, name), "utf8");
+  const bundle = join(results, "commits.bundle");
+  const lintSettingsAreMerged = existsSync(join(checkout, lintSettings));
   const ending = {
     stage: "publish",
     runUrl: `${setting("GITHUB_SERVER_URL")}/${repository}/actions/runs/${setting("GITHUB_RUN_ID")}`,
@@ -123,7 +153,15 @@ async function readEnding(task: TaskName): Promise<Snapshot> {
   if (task === "review") {
     const pullRequest: ClaimedPullRequest = JSON.parse(setting("PULL_REQUEST"));
     const evidence = agentSucceeded ? await readEvidence(checkout, readResult, pullRequest) : noEvidence;
-    return { ...ending, task, pullRequest, ...evidence };
+    const { head } = pullRequest;
+    const hasCommits = agentSucceeded && existsSync(bundle);
+    if (hasCommits) await attempt("the commit that was reviewed", () => ensureCommit(checkout, gitUrl, head));
+    return {
+      ...{ ...ending, task, pullRequest, ...evidence, lintSettingsAreMerged },
+      runId: setting("GITHUB_RUN_ID"),
+      number: Number(setting("ISSUE_NUMBER")),
+      commits: hasCommits ? readCommits(checkout, bundle, head, true) : [],
+    };
   }
 
   const start = setting("START_COMMIT");
@@ -131,8 +169,8 @@ async function readEnding(task: TaskName): Promise<Snapshot> {
     ...ending,
     task,
     start,
-    commits: agentSucceeded ? readCommits(checkout, join(results, "commits.bundle"), start) : [],
-    lintSettingsAreMerged: existsSync(join(checkout, lintSettings)),
+    commits: agentSucceeded ? readCommits(checkout, bundle, start) : [],
+    lintSettingsAreMerged,
     ...(task === "implement" && {
       zones: await attempt("zones.json", () => JSON.parse(readFileSync(join(checkout, "factory", "zones.json"), "utf8"))),
       labels: await attempt("the ticket's labels", readLabels),
@@ -206,9 +244,44 @@ async function carryOut(action: Action): Promise<void> {
     case "markReady":
       await markReady(action.id);
       break;
+    case "push": {
+      const isPushed = await push(action).catch((error) => {
+        report(action, error);
+        return false;
+      });
+      await carryOutAll(isPushed ? action.ifPushed : action.ifNot);
+      break;
+    }
+    case "openDraftPr": {
+      const { title, body, branch: head, base } = action;
+      await call("POST", "/pulls", { title, body, head, base, draft: true }, repositoryUrl);
+      break;
+    }
     default:
       action satisfies never;
   }
+}
+
+/** One refused action must not stop the rest, or a failed label could keep the owner from hearing about it. */
+async function carryOutAll(actions: Action[]): Promise<void> {
+  const failed = new Set<Action["kind"]>();
+  for (const action of actions) {
+    if (action.kind === "markReady" && failed.has("review")) {
+      console.error("markReady was left out: a PR becomes ready only once its verdict is posted.");
+      continue;
+    }
+    try {
+      await carryOut(action);
+    } catch (error) {
+      report(action, error);
+      failed.add(action.kind);
+    }
+  }
+}
+
+function report({ kind }: Action, error: unknown): void {
+  console.error(`FAILED: ${kind}:`, error);
+  process.exitCode = 1;
 }
 
 const actions = decide(await readSnapshot(process.argv[2]));
@@ -218,23 +291,9 @@ console.log(`Actions: ${JSON.stringify(actions)}`);
 // Reported before it is made: the workflow releases only a reported claim, and this step may die halfway.
 const claim = actions.find((action) => action.kind === "claim");
 if (claim) {
-  // Ids, commits and numbers, and no text that anyone wrote.
+  // The name of the branch is the only text in it that anyone wrote. As JSON, it cannot start a line of its own.
   const pullRequest = claim.pullRequest ? `pull-request=${JSON.stringify(claim.pullRequest)}\n` : "";
   appendFileSync(setting("GITHUB_OUTPUT"), `claimed=true\n${pullRequest}`);
 }
 
-// One refused action must not stop the rest, or a failed label could keep the owner from hearing about it.
-const failed = new Set<Action["kind"]>();
-for (const action of actions) {
-  if (action.kind === "markReady" && failed.has("review")) {
-    console.error("markReady was left out: a PR becomes ready only once its verdict is posted.");
-    continue;
-  }
-  try {
-    await carryOut(action);
-  } catch (error) {
-    console.error(`FAILED: ${action.kind}:`, error);
-    failed.add(action.kind);
-    process.exitCode = 1;
-  }
-}
+await carryOutAll(actions);

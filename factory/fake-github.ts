@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
+import { git as anyGit, serveGit } from "./fake-git.ts";
 import { bundleCommits, prepareWorkspace } from "./git.ts";
 
 export const owner = { __typename: "User", databaseId: 4105189 };
@@ -17,8 +18,8 @@ vi.setConfig({ testTimeout: 30_000 }); // Git starts slowly on Windows.
 
 type Fake = {
   ticket: { labels: string[]; comments: string[] };
-  /** What a run posted on the PR: its reviews as they were sent, and the id that was made ready. */
-  posted: { reviews: Record<string, unknown>[]; ready: string[] };
+  /** What a run posted on the PR: its reviews as they were sent, the id that was made ready, and the new PRs. */
+  posted: { reviews: Record<string, unknown>[]; ready: string[]; pullRequests: unknown[] };
   /** The ticket that the PR closes, as GraphQL tells about it. */
   closes: Record<string, unknown>;
   /** The files of the PR, as the comparison with its base lists them. */
@@ -32,7 +33,13 @@ type Fake = {
   /** Requests the fake GitHub answers with a 500, such as "POST /comments". */
   broken: string[];
   folder: string;
+  /** The fake GitHub's own. */
+  address: string;
   startCommit: string;
+  /** The newest commit of the PR, when it was claimed. */
+  headCommit: string;
+  /** What the next question for a branch gets as its newest commit, in the place of the truth. */
+  outdatedTip: string | undefined;
 };
 /** What the tests set and look at. beforeEach fills it. */
 export const fake = {} as Fake;
@@ -40,8 +47,10 @@ let github: Server;
 
 beforeEach(async () => {
   fake.startCommit = "a".repeat(40);
+  fake.headCommit = "c".repeat(40);
+  fake.outdatedTip = undefined;
   fake.ticket = { labels: [], comments: [] };
-  fake.posted = { reviews: [], ready: [] };
+  fake.posted = { reviews: [], ready: [], pullRequests: [] };
   fake.closes = { __typename: "Issue", title: "Greet the user", ...text(owner, "Say hello."), ...noHistory() };
   fake.changedFiles = [];
   fake.takesComments = true;
@@ -57,12 +66,14 @@ beforeEach(async () => {
   fake.broken = [];
   fake.folder = mkdtempSync(join(tmpdir(), "factory-run-"));
   github = createServer(async (request, response) => {
+    if (request.url!.startsWith("/owner/repository.git/")) return serveGit(request, response, fake.folder);
     let text = "";
     for await (const chunk of request) text += chunk;
     const [status, body] = answer(`${request.method} ${request.url}`, request.headers.authorization, text);
     response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   });
   await new Promise<void>((resolve) => github.listen(0, "127.0.0.1", resolve));
+  fake.address = `http://127.0.0.1:${(github.address() as AddressInfo).port}`;
 });
 
 afterEach(async () => {
@@ -86,6 +97,7 @@ export const pr = {
   id: "PR_7",
   isDraft: true,
   headRefOid: "c".repeat(40),
+  headRefName: "fix-typo",
   headRepository: thisRepository,
   baseRef: { name: "main", target: { oid: "b".repeat(40) } },
   baseRepository: { defaultBranchRef: { name: "main" } },
@@ -125,12 +137,23 @@ export function answer(request: string, authorization: string | undefined, text:
   }
   if (call === "POST /graphql") return [200, fake.spoil(answerQuery(JSON.parse(text).variables))];
   if (call.startsWith("GET /repos/owner/repository/compare/"))
-    return call.endsWith(`/${fake.startCommit}...${"c".repeat(40)}`) ? [200, { files: fake.changedFiles }] : [404, {}];
+    return call.endsWith(`/${fake.startCommit}...${fake.headCommit}`) ? [200, { files: fake.changedFiles }] : [404, {}];
   if (call === "POST /repos/owner/repository/pulls/7/reviews") {
     const review = JSON.parse(text);
     if (review.comments?.length > 0 && !fake.takesComments) return [422, { message: "Unprocessable Entity" }];
     fake.posted.reviews.push(review);
     return [200, {}];
+  }
+  if (call === "POST /repos/owner/repository/pulls") {
+    fake.posted.pullRequests.push(JSON.parse(text));
+    return [201, {}];
+  }
+  const branch = call.split("GET /repos/owner/repository/git/ref/heads/")[1];
+  if (branch) {
+    const remote = join(fake.folder, "owner", "repository.git");
+    const sha = fake.outdatedTip ?? anyGit(remote, "for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`);
+    fake.outdatedTip = undefined;
+    return sha ? [200, { object: { sha } }] : [404, { message: "Not Found" }];
   }
   if (call === "GET /labels?per_page=100") return [200, fake.ticket.labels.map((name) => ({ name }))];
   if (call === "POST /labels") {
@@ -180,6 +203,7 @@ export function run(stage: string, agentResult = "success", changes: Record<stri
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot, // Windows needs it to open a socket.
     AGENT_RESULT: agentResult,
+    APP_SLUG: "factory-app",
     APP_TOKEN: "app-token",
     CHECKOUT: join(fake.folder, "checkout"),
     FACTORY_APP_ID: "369840361",
@@ -187,8 +211,8 @@ export function run(stage: string, agentResult = "success", changes: Record<stri
     INPUT_DIR: join(fake.folder, "input"),
     ISSUE_NUMBER: "7",
     RESULTS_DIR: join(fake.folder, "results"),
-    GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
-    GITHUB_GRAPHQL_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}/graphql`,
+    GITHUB_API_URL: fake.address,
+    GITHUB_GRAPHQL_URL: `${fake.address}/graphql`,
     GITHUB_OUTPUT: outputFile,
     GITHUB_REPOSITORY: "owner/repository",
     GITHUB_RUN_ID: "42",

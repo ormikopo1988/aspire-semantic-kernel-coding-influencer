@@ -113,6 +113,12 @@ test("a valid answer becomes a file that later steps read as data, and the step 
   expect(calls).toHaveLength(1);
 });
 
+test("a second prompt follows the first, before any text of the ticket", async () => {
+  writeFileSync(join(folder, "more.md"), "You may also fix it.\n");
+  const { calls } = await run([valid()], { PROMPT_PART: join(folder, "more.md") });
+  expect(calls[0]?.input).toMatch(/^Carry out the ticket\.\n\nYou may also fix it\.\n\n<ticket\.md>/);
+});
+
 test("the checked text reaches the agent as written and in order, through the input and not the command line", async () => {
   for (const number of [1, 2, 10]) writeFileSync(join(folder, "input", `comment-${number}-owner.md`), `Note ${number}\n`);
   const { calls } = await run([valid()]);
