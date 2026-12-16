@@ -1,9 +1,10 @@
-// The commit hook, with real commits in a scratch copy of this repository's factory and frontend.
+// The commit hook, with real commits in a scratch repository. It holds the files of the hook and the settings of the
+// frontend, but none of the code around them, so that a fault there does not show up here as well.
 // It needs what the hook needs: the .NET SDK and the npm packages of both folders.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -56,9 +57,15 @@ beforeAll(() => {
   template = mkdtempSync(join(tmpdir(), "factory-hook-template-"));
   place(template);
   mkdirSync(temporary);
-  const left = ["node_modules", "dist", "bin", "obj"];
-  for (const name of [...withPackages, ".editorconfig", ".gitattributes", ".gitignore"])
-    cpSync(join(source, name), join(repository, name), { recursive: true, filter: (path) => !left.includes(basename(path)) });
+  const hook = ["hooks", "install-hook.ts", "package.json", "staged.ts", "tsconfig.json", "umbrella.ts"];
+  const frontend = ["package.json", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"];
+  for (const name of [
+    ...[".editorconfig", ".gitattributes", ".gitignore"],
+    ...hook.map((name) => `factory/${name}`),
+    ...frontend.map((name) => `src/ChatApp.Client/${name}`),
+  ])
+    cpSync(join(source, name), join(repository, name), { recursive: true });
+  write({ "src/ChatApp.Client/src/main.ts": "export const started = true;\n" });
   git("init", "--quiet", "--initial-branch=main");
   // On Linux the pattern in .gitignore does not match the links to the packages below, since they are no folders.
   write({ ".git/info/exclude": "node_modules\n" });
@@ -92,7 +99,7 @@ test("a badly formatted staged C# file is refused, with its name and the fix", (
   git("add", "--all");
   const { status, output } = commit();
   expect(status).not.toBe(0);
-  expect(output).toMatch(/Planted\.cs\(5,3\): error WHITESPACE[^]*Fix: [^]*dotnet format src\/ChatApp\.sln[^]*git add/);
+  expect(output).toMatch(/^src.ChatApp\.WebApi.Planted\.cs\(5,3\): error WHITESPACE[^]*Fix: [^]*dotnet format src\/ChatApp\.sln[^]*git add/m);
   expect(git("log", "--oneline").split("\n")).toHaveLength(1);
   expect(readdirSync(temporary).filter((name) => name.startsWith("factory-staged-"))).toEqual([]);
 });
@@ -131,7 +138,7 @@ test.for([
 });
 
 test("a commit that takes away what other code needs is refused", () => {
-  git("rm", "--quiet", "factory/quote.ts");
+  git("rm", "--quiet", "--cached", "factory/umbrella.ts");
   expect(commit().output).toContain("FAILED: types-factory");
 });
 

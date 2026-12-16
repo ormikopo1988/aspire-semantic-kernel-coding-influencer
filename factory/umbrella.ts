@@ -2,7 +2,7 @@
 // The checks themselves are in check.ts, and those of the commit hook in staged.ts.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { parseArgs } from "node:util";
 
 export type Check = {
@@ -92,7 +92,8 @@ async function run(check: Check, root: string): Promise<{ output: string; fix: s
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => (output += text));
   try {
     const code = await new Promise((done, failed) => child.on("close", done).on("error", failed));
-    return code === 0 ? undefined : { output, fix };
+    // With paths from the root. The hook checks a copy in another folder, which is gone when somebody reads this.
+    return code === 0 ? undefined : { output: output.replaceAll(root + sep, ""), fix };
   } catch (error) {
     return {
       output: `${program} could not be started: ${(error as Error).message}`,
