@@ -23,7 +23,9 @@ test("the claim of a PR saves its text and its ticket's, and tells the later job
     isDraft: true,
     base: "b".repeat(40),
     head: "c".repeat(40),
+    branch: "fix-typo",
     tickets: [12],
+    openedByFactory: false,
     failedTries: 0,
   });
   expect(input()).toEqual({
@@ -87,7 +89,8 @@ function publishReview(printed = standards, files: unknown = patches): Promise<E
 test("a verdict is posted as a review that only comments, beside the lines the PR changed, and the draft is made ready", async () => {
   expect(await publishReview()).toMatchObject({ exitCode: 0 });
   expect(fake.ticket).toEqual({ labels: [], comments: [] });
-  expect(fake.posted).toEqual({ reviews: [expect.objectContaining({ event: "COMMENT", commit_id: "c".repeat(40) })], ready: ["PR_7"] });
+  expect(fake.posted).toEqual({ reviews: [expect.anything()], ready: ["PR_7"], pullRequests: [] });
+  expect(fake.posted.reviews[0]).toMatchObject({ event: "COMMENT", commit_id: "c".repeat(40) });
   expect(fake.posted.reviews[0]?.comments).toEqual([
     { path: "src/a.ts", line: 3, side: "RIGHT", body: expect.stringContaining("Line 3 is wrong.") },
     { path: "src/a.ts", line: 12, side: "RIGHT", body: expect.stringContaining("Line 12 is wrong.") },
@@ -112,7 +115,7 @@ test("a draft stays a draft when its verdict could not be posted, and the claim 
   const { exitCode, errors } = await publishReview();
   expect(exitCode).toBe(1);
   expect(errors).toContain("markReady was left out");
-  expect(fake.posted).toEqual({ reviews: [], ready: [] });
+  expect(fake.posted).toMatchObject({ reviews: [], ready: [] });
   expect(fake.ticket.labels).toEqual([]);
 });
 
@@ -125,7 +128,7 @@ test("a draft that GitHub does not make ready fails the step", async () => {
 
 test("a review that read the newer standards gives no verdict, and its third failed try asks for a human", async () => {
   expect(await publishReview("Newer standards\n")).toMatchObject({ exitCode: 0 });
-  expect(fake.posted).toEqual({ reviews: [], ready: [] });
+  expect(fake.posted).toMatchObject({ reviews: [], ready: [] });
   expect(fake.ticket).toEqual({ labels: ["needs-a-human"], comments: [expect.stringContaining("in full")] });
 });
 

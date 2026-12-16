@@ -20,6 +20,11 @@
             "type": "string",
             "maxLength": 1500,
             "description": "What is wrong, what happens because of it, and what would put it right"
+          },
+          "fix": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only when you were told to make fixes and made one for this finding: the number of its commit"
           }
         },
         "required": ["section", "file", "line", "text"],

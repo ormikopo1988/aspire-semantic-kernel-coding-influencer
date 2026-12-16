@@ -26,7 +26,7 @@ query ($owner: String!, $name: String!, $number: Int!, $editsAfter: String, $eve
     ... on Labelable { labels(first: 100) { nodes { name } } }
     ... on Issue { ${conversation} }
     ... on PullRequest {
-      id isDraft headRefOid headRepository { id }
+      id isDraft headRefOid headRefName headRepository { id }
       baseRef { name target { oid } } baseRepository { defaultBranchRef { name } }
       closingIssuesReferences(first: 100) { ${page} nodes { number repository { id } } }
       ${conversation}
@@ -58,6 +58,7 @@ type PullRequestAnswer = Conversation & {
   id: string;
   isDraft: boolean;
   headRefOid: string;
+  headRefName: string;
   /** Null when the fork is gone. */
   headRepository: { id: string } | null;
   /** Null when the branch is gone. */
@@ -116,6 +117,7 @@ function readPullRequest(pr: PullRequestAnswer, repositoryId: string) {
       isDraft: pr.isDraft,
       base: pr.baseRef?.target.oid ?? "",
       head: pr.headRefOid,
+      branch: pr.headRefName,
       toDefaultBranch: pr.baseRef?.name === pr.baseRepository.defaultBranchRef.name,
       // The same number in another repository is another ticket.
       tickets: closes.nodes.filter(({ repository }) => repository.id === repositoryId).map(({ number }) => number),
