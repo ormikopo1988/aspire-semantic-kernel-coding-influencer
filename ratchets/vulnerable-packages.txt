@@ -1,0 +1,5 @@
+# Packages with a known vulnerability: the package, and the advisory about it.
+# This list may only get shorter. When you raise a package to a patched version, delete its line in the same change.
+Aspire.Dashboard.Sdk https://github.com/advisories/GHSA-4g86-54fm-h9h8
+Aspire.Hosting.AppHost https://github.com/advisories/GHSA-f7vh-h5g3-7jrh
+OpenTelemetry.Exporter.OpenTelemetryProtocol https://github.com/advisories/GHSA-4625-4j76-fww9

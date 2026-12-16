@@ -1,0 +1,13 @@
+<Project>
+  <!-- What holds for every project in this folder. "npm run check" in factory/ relies on it. -->
+  <PropertyGroup>
+    <!-- The first is for the compiler and NuGet, the second for every other build task -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
+    <!-- Vulnerable packages stay warnings, because a new advisory must not stop anyone's build. The known ones are in
+         ratchets/vulnerable-packages.txt, and factory/packages.ts fails on any other. NU1900: no answer about them -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <!-- Audits the packages that a project names itself. That is the default below net10.0, where it becomes "all" -->
+    <NuGetAuditMode>direct</NuGetAuditMode>
+  </PropertyGroup>
+</Project>

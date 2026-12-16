@@ -2,12 +2,16 @@
 // It prints only failures, each with its fix. Spec: docs/factory/spec.md, section 4. The PR check runs it too.
 // In a fresh checkout, first: npm ci --prefix factory, and npm ci --prefix src/ChatApp.Client
 import { join } from "node:path";
+import { vulnerablePackages } from "./packages.ts";
+import { largeFiles, switchedOffTests } from "./source.ts";
 import { umbrella, type Check } from "./umbrella.ts";
 
 const frontend = "src/ChatApp.Client";
 const quietly = ["--nologo", "--verbosity", "quiet", "-consoleLoggerParameters:ErrorsOnly"];
 
 const checks: Check[] = [
+  { id: "file-size", what: "No source file is over 5,000 tokens", quick: true, find: largeFiles },
+  { id: "skipped-tests", what: "No test is skipped or focused", quick: true, find: switchedOffTests },
   {
     id: "types-factory",
     what: "The factory's TypeScript has no type errors",
@@ -51,11 +55,18 @@ const checks: Check[] = [
   // In one lane, because they write to the same obj folders.
   {
     id: "build-dotnet",
-    what: "Every .NET project compiles",
+    what: "Every .NET project compiles without a warning",
     quick: true,
     lane: "dotnet",
     command: ["dotnet", "build", "src/ChatApp.sln", ...quietly],
-    fix: "correct the errors above.",
+    fix: "correct the errors above. A warning counts as an error here: correct its cause, and do not silence it.",
+  },
+  {
+    id: "vulnerable-packages",
+    what: "Every package with a known vulnerability is in ratchets/vulnerable-packages.txt, and the list got no longer",
+    quick: true,
+    lane: "dotnet",
+    find: vulnerablePackages,
   },
   {
     id: "tests-dotnet",
