@@ -84,7 +84,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Orchestrator | GitHub Actions (seen) | Triggers come by event, one workflow per task, plus one daily clock for the sweep (decided). Adding a label starts a run (read). |
 | Runner | GitHub-hosted `ubuntu-latest` (decided) | Every task uses the standard size (decided). A job may last 6 hours, and the Free plan runs 20 jobs at once (read). Agent jobs stop at 45 minutes and other jobs at 10, until measured (decided). One implement run at a time, one review per PR (decided). |
 | Observability platform | None (decided) | Actions run pages and a cleaned agent transcript, kept as an artifact, show each run (decided). Artifacts are kept 90 days by default (read). |
-| Agent harness | Claude Code CLI, print mode (decided) | Pinned in `factory/package.json`, starting from 2.1.347 (decided). `--json-schema` with `--output-format json` returns the answer in a `structured_output` field, which is missing when the run ends without a valid answer (read). `--bare` skips the repository's own `CLAUDE.md`, hooks and skills, so only the factory's prompt steers a run (read). |
+| Agent harness | Claude Code CLI, print mode (decided) | Pinned in `factory/package.json`, starting from 2.1.347 (decided). `--json-schema` returns the answer in a `structured_output` field, which is missing when the run ends without a valid answer (seen). The step uses `--output-format stream-json`, because that output is also the transcript (decided). `--bare` skips the repository's own `CLAUDE.md`, hooks and skills (read), but still reads its settings files, so the step also passes `--setting-sources ""` (seen). |
 | Model credential | Anthropic API key in its own workspace (decided) | The key is the repository secret `FACTORY_ANTHROPIC_API_KEY`, and the owner pays (decided). The workspace limit is 50 USD a month (decided). A workspace can have a monthly spend limit (read). |
 | Identity for writes | A GitHub App the owner creates, installed on this repository only (decided) | It may read and write Issues, Pull requests, Contents and Actions (decided). It never gets Administration or Workflows, and never approves or merges (decided). |
 
@@ -102,7 +102,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 - Several rulesets on one branch add up, and the strictest version of a rule wins. A bypass can be limited to pull requests. (read)
 - Plan: GitHub Free is assumed, since the API did not return the plan name. (read)
 
-**Spend limits per run (decided, defaults to correct after the first measurements).** The harness stops a run at: explore 1 USD, review 2 USD, implement 5 USD, decompose 2 USD, retro 1 USD. The documentation says spend can pass such a limit slightly (read). The model is a setting per task. It starts as `claude-sonnet-5-5` everywhere and is raised for a task whose results need rewriting.
+**Spend limits per run (decided, defaults to correct after the first measurements).** The harness stops a run at: explore 1 USD, review 2 USD, implement 5 USD, decompose 2 USD, retro 1 USD. Spend can pass such a limit by one response (seen), which the step caps at 32,000 output tokens (decided). The tracer's limit is 0.25 USD (decided). The model is a setting per task. It starts as `claude-sonnet-5-5` everywhere and is raised for a task whose results need rewriting.
 
 ## 4. Brakes
 
@@ -305,7 +305,7 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
    - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
    - deployment: `infra/`, `azure.yaml`, `src/ChatApp.AppHost/`, except `src/ChatApp.AppHost/ChatApp.AppHost.csproj`, which upgrades need;
    - `CLAUDE.md` and `docs/standards.md`, open to retro only.
-9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. No Azure access and no Azure credential, ever.
+9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. The sandbox covers shell commands only, not the harness's own file tools, so the agent gets no tool but Bash. No Azure access and no Azure credential, ever.
 10. **Who may start the orchestrator.** Only the owner may start a workflow by hand. The App may start the queue.
 11. **What watches the orchestration.** A daily sweep. It finds claims whose run has ended, waiting tickets nobody started, and failed runs, and reports them on one alarm ticket. If GitHub switches the sweep's schedule off, GitHub's own mail is the notice.
 12. **Public repository and forks.** A fork PR gets the PR check, without secrets, and no factory run. An outsider's ticket waits until the owner writes their own ticket for it. If outsiders begin to contribute, the recorded next step is that the owner's label approves an outsider's text as it stands at that moment.
@@ -321,7 +321,7 @@ The owner uses the bypass on their own PRs, and on a factory PR where they pushe
 
 **Known limits**
 
-- The model key sits in the environment of an agent that runs code, so a malicious package could read it. The network allowlist, the separate workspace and its 50 USD limit bound the loss.
+- The model key sits in the environment of the harness, which hides it from the commands it runs. Its sandbox is not a full security boundary (read), so a malicious package might still reach the key. The network allowlist, the separate workspace and its 50 USD limit bound the loss.
 - Transcript cleaning removes known secret patterns, not every possible secret. The jobs hold no other valuable secret beside the agent.
 - Whoever controls the owner's GitHub account controls the factory.
 - The zones script judges paths, not meaning.
