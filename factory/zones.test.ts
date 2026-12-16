@@ -118,7 +118,7 @@ test("product code outside the five areas is refused when all of them are open",
 });
 
 test("project files are refused until all four C# areas are open, and accepted from then on", () => {
-  const projects = [project, "src/ChatApp.AppHost/ChatApp.AppHost.csproj", "Directory.Build.props", "src/A.targets"];
+  const projects = [project, "src/ChatApp.AppHost/ChatApp.AppHost.csproj", "src/Directory.Packages.props", "src/A.targets"];
   for (const path of projects) {
     for (const closed of csharpAreas) {
       const changes = { zones: zones(...csharpAreas.filter((name) => name !== closed), "chat-ui") };

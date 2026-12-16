@@ -169,7 +169,7 @@ What counts as what (decided):
 
 - **Tests, open to every ticket**: everything in `src/ChatApp.Tests/`, its project file included, because the first C# tests need it before any area is open. In the frontend, `*.test.ts` and `*.test.tsx` under `src/ChatApp.Client/src/`, and `src/ChatApp.Client/tests/`.
 - **Frontend tools, open to every ticket**: `package.json`, `package-lock.json`, the ESLint settings until they are closed, and `vitest.config.ts`, all in `src/ChatApp.Client/`. The ESLint move and the first frontend tests need them. The price is that any ticket can change the frontend's packages, which is for review and the owner to judge.
-- **Project files**: also every `.props` and `.targets` file, because they set up the projects below them.
+- **Project files**: also every `.props` and `.targets` file, because they set up the projects below them. `Directory.Build.*` and `Directory.Solution.*` stay closed to every run: section 6, item 8.
 
 **Standards.** They live in `docs/standards.md`, each rule under its own heading. First rules, and why:
 
@@ -309,6 +309,7 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 7. **Agent-written files that token steps read.** The structured answer, the git bundle, the screenshots and the cleaned transcript, all as data. The item number, base commit, branch name and author come from the orchestrator or the API, never from the agent. Text posted under the App's name first loses HTML comments, closing keywords and mentions.
 8. **Paths no run may change.** The commits must form one line on the starting commit, without merges. The publish job checks every commit's paths before the push, without regard to capitals, and refuses the whole push if one is closed, has a name that some systems read differently, or is a link or a submodule. Closed are:
    - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, `.gitleaksignore` and `.gitleaks.toml`, any `CLAUDE.md` or `.claude/` below the root, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
+   - the .NET build settings in any folder: `Directory.Build.*`, `Directory.Solution.*` and `NuGet.config`, because they can switch off warnings as errors or the package audit;
    - deployment: `infra/`, `azure.yaml`, `src/ChatApp.AppHost/`, except `src/ChatApp.AppHost/ChatApp.AppHost.csproj`, which upgrades need;
    - the root `CLAUDE.md` and `docs/standards.md`, open to retro only.
 9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. The sandbox covers shell commands only, not the harness's own file tools, so the agent gets no tool but Bash. On Ubuntu 26.04 the job must first disable Ubuntu's own AppArmor profile for bubblewrap (seen). No Azure access and no Azure credential, ever.

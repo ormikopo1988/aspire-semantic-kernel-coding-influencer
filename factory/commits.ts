@@ -34,6 +34,11 @@ const closedPaths = [
 ];
 /** Closed in every folder below the root, for retro too: an agent that works there would follow them. */
 const closedNames = ["claude.md", ".claude"];
+/**
+ * .NET's build settings and NuGet's, closed in every folder. They reach every project below them, and could switch off
+ * warnings as errors or the audit of packages.
+ */
+const buildSettings = /^(directory\.(build|solution)\..+|nuget\.config)$/i;
 /** Open although its folder is closed, because upgrades need it. In this spelling only. */
 const openFile = "src/ChatApp.AppHost/ChatApp.AppHost.csproj";
 
@@ -66,7 +71,8 @@ export function refuseCommits(
   const isClosed = (path: string) =>
     path !== openFile &&
     (closed.some((entry) => `${path.toLowerCase()}/`.startsWith(entry)) ||
-      path.toLowerCase().split("/").slice(1).some((name) => closedNames.includes(name)));
+      path.toLowerCase().split("/").slice(1).some((name) => closedNames.includes(name)) ||
+      path.split("/").some((name) => buildSettings.test(name)));
 
   const refuseInZones = task === "implement" ? zoneJudge(zones, labels) : undefined;
 
