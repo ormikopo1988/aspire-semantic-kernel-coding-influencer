@@ -60,6 +60,18 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install the factory's packages
+        working-directory: factory
+        run: npm ci
+
+      - name: Type-check the factory
+        working-directory: factory
+        run: npm run typecheck
+
+      - name: Run the factory's tests
+        working-directory: factory
+        run: npm test
+
       - name: Set up the .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
