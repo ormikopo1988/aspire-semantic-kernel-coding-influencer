@@ -135,7 +135,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Install-script allowlist | None; npm only warns | Missing | not timed / U 90 s | npm's `allowScripts` list (read), holding `esbuild` with its reason | Planted: an unlisted package with an install script |
 | Secrets kept out | GitHub scanning and push protection are on | Partial (capability) | 1.4 s in the scan / P 10 min | gitleaks in the PR check, with a `.gitleaksignore` entry for the placeholder key | Planted: a made-up key on a test branch. Use a format push protection does not refuse |
 | Mutation on the diff | None | Missing | not timed; outside the umbrella | Left open on purpose until implement changes product code, then Stryker.NET and StrykerJS (read) as review comments. Until then, planted faults open each zone | Planted: an assertion removed from a test leaves a survivor |
-| PR check run | None | Missing | about 4 min cold in the container / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
+| PR check run | Runs on every PR to `main`; not required there until step 4 | Partial (capability) | 60 s cold on a hosted runner / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
 | Ratchets | None | Missing | not timed / U 90 s | Lists under `ratchets/`: ESLint errors by file, vulnerable packages, complexity caps, projects without tests. The umbrella compares each with the merge base: a longer list fails, and so does an entry already fixed | Planted: one added entry, and one stale entry |
 
 **Agent environment**
@@ -369,7 +369,7 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 | The harness flags behave as documented together: `--bare`, `--json-schema`, `--max-budget-usd`, and resuming a run without tools | Step 9 | Repository owner | Open |
 | The Anthropic workspace limit stops runs at 50 USD | Read the Console after step 9. Do not spend to the limit to see it | Repository owner | Open |
 | Cost and duration per run; whether `claude-sonnet-5-5` is enough for implement | Steps 9, 11 and 14, then the first 5 PRs | Repository owner | Open |
-| The PR check stays under 10 minutes on a hosted runner | Step 3 | Repository owner | Open |
+| The PR check stays under 10 minutes on a hosted runner | Step 3 | Repository owner | Settled 2026-12-16: [60 s with empty package caches](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49778359752) (seen) |
 | Azure's `AgentsClient` and the agents built on it can be faked in a test | The first `writer-session` test ticket. If not, fake the HTTP layer beneath them | Repository owner | Open |
 | Which .NET version to move to. Recommended: .NET 10, the long-term support release (read) | The owner decides when writing the upgrade spec in step 20 | Repository owner | Not decided |
 | Newer Aspire, Semantic Kernel and agent packages keep the interfaces this code uses; several are previews | The upgrade spec's first ticket | Repository owner | Open |
