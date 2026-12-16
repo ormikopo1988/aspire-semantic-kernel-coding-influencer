@@ -2,8 +2,8 @@
 // The workflow runs it with Node alone, so it must not import a package.
 // Usage: node factory/run.ts <claim|publish>
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { lintSettings } from "./commits.ts";
+import { basename, join } from "node:path";
+import { lintSettings, tasks } from "./commits.ts";
 import { type Action, claimLabel, decide, type Snapshot } from "./decide.ts";
 import { readCommits } from "./git.ts";
 import { readItem } from "./item.ts";
@@ -68,15 +68,22 @@ async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
       const results = setting("RESULTS_DIR");
       const start = setting("START_COMMIT");
       const agentSucceeded = setting("AGENT_RESULT") === "success";
+      const name = process.env.TASK || "tracer";
+      const task = tasks.find((task) => task === name);
+      if (!task) throw new Error(`There is no task "${name}". Fix: set TASK to one of these: ${tasks.join(", ")}.`);
       return {
         stage,
-        task: "tracer",
+        task,
         runUrl: `${setting("GITHUB_SERVER_URL")}/${repository}/actions/runs/${setting("GITHUB_RUN_ID")}`,
         agentSucceeded,
-        answer: agentSucceeded ? readAnswer(join(results, "answer.json")) : undefined,
+        answer: agentSucceeded ? readJson(join(results, "answer.json")) : undefined,
         start,
         commits: agentSucceeded ? readCommits(checkout, join(results, "commits.bundle"), start) : [],
         lintSettingsAreMerged: existsSync(join(checkout, lintSettings)),
+        ...(task === "implement" && {
+          zones: readJson(join(checkout, "factory", "zones.json")),
+          labels: await readLabels(),
+        }),
       };
     }
     default:
@@ -84,12 +91,24 @@ async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
   }
 }
 
-/** The answer as the agent's job left it. One that cannot be read must not stop the release, so it is undefined. */
-function readAnswer(file: string): unknown {
+/** What a file holds. One that cannot be read must not stop the release, so it is undefined. */
+function readJson(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
-    console.error("FAILED: reading the agent's answer:", JSON.stringify(String(error)));
+    console.error(`FAILED: reading ${basename(file)}:`, JSON.stringify(String(error)));
+    return undefined;
+  }
+}
+
+/** The ticket's labels as they are now. Like a file that cannot be read, they must not stop the release. */
+async function readLabels(): Promise<string[] | undefined> {
+  try {
+    const response = await call("GET", "/labels?per_page=100");
+    const labels: { name: string }[] = JSON.parse(await response.text());
+    return labels.map(({ name }) => name);
+  } catch (error) {
+    console.error("FAILED: reading the ticket's labels:", JSON.stringify(String(error)));
     return undefined;
   }
 }

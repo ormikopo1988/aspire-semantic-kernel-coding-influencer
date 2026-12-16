@@ -39,7 +39,7 @@ export type Trust = { owners: number[]; app: number };
 export type Snapshot =
   // No sender when another run or a schedule started this one: then the item's timeline alone says who did.
   | { stage: "claim"; item: Item; sender?: number; trust: Trust }
-  // No labels here: the release must not depend on one more read that can fail.
+  // Its labels may be missing: the release must not depend on one more read that can fail.
   | (Handover & {
       stage: "publish";
       task: Task;

@@ -87,6 +87,7 @@ function answer(request: string, authorization: string | undefined, text: string
   const call = request.replace("/repos/owner/repository/issues/7", "");
   if (broken.includes(call)) return [500, { message: "Server Error" }];
   if (call === "POST /graphql") return [200, spoil(answerQuery(JSON.parse(text).variables))];
+  if (call === "GET /labels?per_page=100") return [200, ticket.labels.map((name) => ({ name }))];
   if (call === "POST /labels") {
     ticket.labels.push(...JSON.parse(text).labels);
     return [200, []];
@@ -193,6 +194,48 @@ test("commits that touch a closed path are refused, and the claim is released", 
   expect(await run("publish")).toMatchObject({ exitCode: 0 });
   expect(ticket.labels).toEqual(["agent:blocked"]);
   expect(ticket.comments).toEqual([expect.stringContaining('".github/workflows/a.yml"')]);
+});
+
+/** Puts a list of areas on main, where the agent's commits cannot reach it. */
+function mergeZones(text: string): void {
+  mkdirSync(join(folder, "checkout", "factory"), { recursive: true });
+  writeFileSync(join(folder, "checkout", "factory", "zones.json"), text);
+}
+
+test("implement is judged by the areas on main and by the area label that the ticket has", async () => {
+  const path = "src/ChatApp.WebApi/Agents/CreativeWriterSession.cs";
+  const area = { state: "tests first", seamFiles: [path], otherFiles: [] };
+  handOver(done, path);
+  mergeZones(JSON.stringify({ areas: { "writer-session": area } }));
+  ticket.labels = ["area:writer-session", "agent:in-progress"];
+  expect(await run("publish", "success", { TASK: "implement" })).toMatchObject({ exitCode: 0 });
+  expect(ticket.labels).toEqual(["area:writer-session"]);
+
+  ticket.labels = ["agent:in-progress"];
+  expect(await run("publish", "success", { TASK: "implement" })).toMatchObject({ exitCode: 0 });
+  expect(ticket.labels).toEqual(["agent:blocked"]);
+  expect(ticket.comments[1]).toContain("outside every open area");
+  expect(ticket.comments[1]).toContain(`"${path}"`);
+});
+
+test("implement is refused, and its claim released, when the areas or the labels cannot be read", async () => {
+  handOver(done, "docs/a.md");
+  for (const [text, failing, reason] of [
+    ["{", [], "`factory/zones.json`, could not be read"],
+    ['{ "areas": {} }', ["GET /labels?per_page=100"], "The ticket's labels, which name its area, could not be read"],
+  ] as const) {
+    mergeZones(text);
+    broken = [...failing];
+    ticket = { labels: ["agent:in-progress"], comments: [] };
+    expect(await run("publish", "success", { TASK: "implement" })).toMatchObject({ exitCode: 0 });
+    expect(ticket).toEqual({ labels: ["agent:blocked"], comments: [expect.stringContaining(reason)] });
+  }
+});
+
+test("a task that is not on the list stops the step, so that a typing error cannot switch a rule off", async () => {
+  const { exitCode, errors } = await run("publish", "success", { TASK: "implment" });
+  expect(exitCode).toBe(1);
+  expect(errors).toContain('There is no task "implment"');
 });
 
 test("a bundle for another starting commit is refused, and the claim is released", async () => {
