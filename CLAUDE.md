@@ -1,3 +1,6 @@
+## Canary (context-health signal)
+**Begin every single reply with "Orestis".** This is non‑negotiable — do it on every message without exception.
+
 ## Agent skills
 
 ### Issue tracker

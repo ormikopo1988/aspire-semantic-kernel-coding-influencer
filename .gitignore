@@ -401,3 +401,8 @@ FodyWeavers.xsd
 .azure
 
 src/ChatApp.EvaluationTests/report.html
+
+# Claude Code: personal settings, and local skills that carry no licence to publish
+.claude/settings.local.json
+.claude/skills/factory-fit/
+.claude/skills/software-factory/
