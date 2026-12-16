@@ -77,7 +77,7 @@ If you want to use existing Azure resource, put their endpoints below the Azure 
 
 ### Checking a change
 
-Run these once per checkout. The first also switches on a commit hook for the whole clone, which refuses a commit whose staged files have wrong formatting or type errors.
+Run these once per checkout. The first also switches on a commit hook for the whole clone, which refuses a commit whose staged files are wrongly formatted, have type errors or are over the size limit.
 
 ```shell
 npm ci --prefix factory

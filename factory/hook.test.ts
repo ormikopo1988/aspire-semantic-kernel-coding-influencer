@@ -57,7 +57,7 @@ beforeAll(() => {
   template = mkdtempSync(join(tmpdir(), "factory-hook-template-"));
   place(template);
   mkdirSync(temporary);
-  const hook = ["hooks", "install-hook.ts", "package.json", "staged.ts", "tsconfig.json", "umbrella.ts"];
+  const hook = ["hooks", "install-hook.ts", "package.json", "repository.ts", "source.ts", "staged.ts", "tsconfig.json", "umbrella.ts"];
   const frontend = ["package.json", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"];
   for (const name of [
     ...[".editorconfig", ".gitattributes", ".gitignore"],
@@ -135,6 +135,15 @@ test.for([
   const { status, output } = commit();
   expect(status).not.toBe(0);
   expect(output).toMatch(new RegExp(`FAILED: ${id}[^]*planted\\.ts\\(1,14\\): error TS2322[^]*Fix: `));
+});
+
+test("a staged file over the size limit is refused, whatever the file holds now", () => {
+  write({ "src/large ä.sql": "x".repeat(30_000), "docs/a.md": "Text\n" });
+  git("add", "--all");
+  write({ "src/large ä.sql": "" });
+  const { status, output } = commit();
+  expect(status).not.toBe(0);
+  expect(output).toMatch(/FAILED: file-size [^]*\nsrc\/large ä\.sql: 7,500 tokens\nFix: [^]*split[^]*git add/);
 });
 
 test("a commit that takes away what other code needs is refused", () => {
