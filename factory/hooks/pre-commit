@@ -1,0 +1,8 @@
+#!/bin/sh
+# Checks what is staged. "npm ci --prefix factory" switches this folder on for every worktree of the clone.
+if ! node --eval 'process.exit(process.features.typescript ? 0 : 1)' 2> /dev/null; then
+  echo 'FAILED: the commit hook found no Node.js 22.18 or later on the PATH.' >&2
+  echo 'Fix: install Node.js 22, or switch to it, and commit again.' >&2
+  exit 1
+fi
+exec node factory/staged.ts

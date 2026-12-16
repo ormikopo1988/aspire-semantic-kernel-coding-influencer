@@ -75,6 +75,24 @@ If you want to use existing Azure resource, put their endpoints below the Azure 
 }
 ```
 
+### Checking a change
+
+Run these once per checkout. The first also switches on a commit hook for the whole clone, which refuses a commit whose staged files have wrong formatting or type errors.
+
+```shell
+npm ci --prefix factory
+npm ci --prefix src/ChatApp.Client
+```
+
+Then one command runs every check and prints only what failed, each with its fix:
+
+```shell
+npm run check --prefix factory
+npm run check --prefix factory -- --quick
+npm run check --prefix factory -- --list
+npm run check --prefix factory -- build-dotnet tests-dotnet
+```
+
 ## Azure Deployment
 
 ![Architecture](./images/container_architecture.png)
