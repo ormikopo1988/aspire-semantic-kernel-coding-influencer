@@ -151,9 +151,9 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Local loop | None | Missing | not timed | A container with the agent step, the model key, no git remote and no GitHub credential | A prompt change runs locally and writes its structured answer |
 | Several checkouts per machine | The frontend port is already a setting, `VITE_PORT` | Partial (unproven) | not timed | Ports as settings in the fake server too, and a lock around the .NET build | Two checkouts run their umbrellas side by side |
 
-**Zones.** Implement changes product code only where tests have proven themselves (decided). The file `factory/zones.json` records the state of each area, and a script enforces it before every push. Only the owner changes that file.
+**Zones.** Implement changes product code only where tests have proven themselves (decided). The file `factory/zones.json` records the state of each area, and `factory/zones.ts` enforces it before every push by implement. Review's small fixes are not checked against it. Only the owner changes that file.
 
-| Area | Product files a test ticket may also touch, for its seam only | Seam |
+| Area | Product files a test ticket may also touch, for its seam only (under `src/ChatApp.`) | Seam |
 | --- | --- | --- |
 | `github-plugin` | `Infrastructure/Plugins/GitHubPlugin/GitHubPlugin.cs`, `Infrastructure/Factories/PluginFactory.cs` | Pass `HttpClient` in; fake its handler |
 | `writer-session` | `WebApi/Agents/CreativeWriterSession.cs` | The `AgentsClient` constructor parameter, starting with `CleanupSessionAsync` |
@@ -163,7 +163,13 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 
 Every area starts as **tests first**. A ticket names its area with a label, `area:<name>`. The script can only judge paths; that a seam change went no further than the seam is for review and the owner to judge.
 
-An area becomes **open** when at least three faults planted in it are tried, two in three or more make a test fail, and the owner merges the change to `factory/zones.json` with the result in the PR. The owner plants them with a local Claude Code session that did not write the tests. Product code outside these areas stays tests first, with one exception: project files (`.csproj`) belong to no area, and open together when all four C# areas are open. That includes `ChatApp.AppHost.csproj`. The package and .NET upgrades depend on this. Frontend lint fixes in `Chat.tsx` need `chat-ui` open.
+An area becomes **open** when at least three faults planted in it are tried, two in three or more make a test fail, and the owner merges the change to `factory/zones.json` with the result in the PR. The owner plants them with a local Claude Code session that did not write the tests. Product code outside these areas stays tests first, with one exception: project files (`.csproj`) belong to no area, and open together when all four C# areas are open. That includes `ChatApp.AppHost.csproj`. The package and .NET upgrades depend on this. Frontend lint fixes in `Chat.tsx` need `chat-ui` open, which opens that file only.
+
+What counts as what (decided):
+
+- **Tests, open to every ticket**: everything in `src/ChatApp.Tests/`, its project file included, because the first C# tests need it before any area is open. In the frontend, `*.test.ts` and `*.test.tsx` under `src/ChatApp.Client/src/`, and `src/ChatApp.Client/tests/`.
+- **Frontend tools, open to every ticket**: `package.json`, `package-lock.json`, the ESLint settings until they are closed, and `vitest.config.ts`, all in `src/ChatApp.Client/`. The ESLint move and the first frontend tests need them. The price is that any ticket can change the frontend's packages, which is for review and the owner to judge.
+- **Project files**: also every `.props` and `.targets` file, because they set up the projects below them.
 
 **Standards.** They live in `docs/standards.md`, each rule under its own heading. First rules, and why:
 

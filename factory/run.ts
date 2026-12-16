@@ -133,7 +133,18 @@ async function readEnding(task: TaskName): Promise<Snapshot> {
     start,
     commits: agentSucceeded ? readCommits(checkout, join(results, "commits.bundle"), start) : [],
     lintSettingsAreMerged: existsSync(join(checkout, lintSettings)),
+    ...(task === "implement" && {
+      zones: await attempt("zones.json", () => JSON.parse(readFileSync(join(checkout, "factory", "zones.json"), "utf8"))),
+      labels: await attempt("the ticket's labels", readLabels),
+    }),
   };
+}
+
+/** The ticket's labels as they are now. */
+async function readLabels(): Promise<string[]> {
+  const response = await call("GET", "/labels?per_page=100");
+  const labels: { name: string }[] = await response.json();
+  return labels.map(({ name }) => name);
 }
 
 const noEvidence = { standards: undefined, toolOutputs: [], changedLines: new Map<string, number[]>() };

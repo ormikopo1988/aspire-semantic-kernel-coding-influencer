@@ -1,6 +1,6 @@
 // The seam after the agent: what happens to its answer and its commits, and to the claim.
 import { expect, test } from "vitest";
-import { type Commit, refuseCommits } from "./commits.ts";
+import { type Commit, refuseCommits, type Handover } from "./commits.ts";
 import { type Action, decide, type Snapshot } from "./decide.ts";
 
 const start = "a".repeat(40);
@@ -13,7 +13,7 @@ const commit = (number: number, ...paths: string[]): Commit => ({
   changes: paths.map((path) => ({ path, mode: "100644" })),
 });
 
-type Publish = Extract<Snapshot, { stage: "publish"; task: "tracer" }>;
+type Publish = Extract<Snapshot, Handover>;
 
 /** The decision after a run that ended well, except for what a test changes. */
 function publish(changes: Partial<Publish> = {}): Action[] {

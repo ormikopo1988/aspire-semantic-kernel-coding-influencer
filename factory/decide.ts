@@ -8,6 +8,8 @@ import { type Evidence, judge } from "./verdict.ts";
 export const tasks = {
   tracer: { trigger: "agent:tracer", noun: "ticket", file: "ticket.md" },
   review: { trigger: "agent:review", noun: "PR", file: "pull-request.md" },
+  // No workflow starts it yet.
+  implement: { trigger: "agent:implement", noun: "ticket", file: "ticket.md" },
 } as const;
 export type TaskName = keyof typeof tasks;
 
@@ -75,8 +77,8 @@ type Ended = {
   answer: unknown;
 };
 
-// No labels after a run: the release must not depend on one more read that can fail.
-type TracerEnded = Ended & Handover & { task: "tracer" };
+// Labels may be missing after a run: the release must not depend on one more read that can fail.
+type TicketEnded = Ended & Handover & { task: "tracer" | "implement" };
 type ReviewEnded = Ended & Evidence & { task: "review"; pullRequest: ClaimedPullRequest };
 
 export type Snapshot =
@@ -90,7 +92,7 @@ export type Snapshot =
       sender?: number;
       trust: Trust;
     }
-  | TracerEnded
+  | TicketEnded
   | ReviewEnded;
 
 /** Everything the factory can do. There is no approve and no merge. Later tasks add their kinds from the spec's list. */
@@ -114,7 +116,7 @@ export type Action =
 
 export function decide(snapshot: Snapshot): Action[] {
   if (snapshot.stage === "claim") return claim(snapshot);
-  return snapshot.task === "review" ? publishReview(snapshot) : publishTracer(snapshot);
+  return snapshot.task === "review" ? publishReview(snapshot) : publishTicket(snapshot);
 }
 
 function claim({ task, item, tickets = [], sender, trust }: Extract<Snapshot, { stage: "claim" }>): Action[] {
@@ -206,13 +208,13 @@ function statusComment(text: string, fromAgent?: string): Action {
 
 const linkTo = (runUrl: string) => `[Open the run](${runUrl})`;
 
-function publishTracer({ runUrl, agentSucceeded, answer, ...handover }: TracerEnded): Action[] {
+function publishTicket({ runUrl, agentSucceeded, answer, ...handover }: TicketEnded): Action[] {
   const link = linkTo(runUrl);
   const block = (reason: string, fromAgent?: string): Action[] => [
     { kind: "release" },
     { kind: "addLabel", label: blocked },
     statusComment(
-      `${reason} The claim on this ticket is released. To try again, put the label \`${tasks.tracer.trigger}\` back. ${link}`,
+      `${reason} The claim on this ticket is released. To try again, put the label \`${tasks[handover.task].trigger}\` back. ${link}`,
       fromAgent,
     ),
   ];
