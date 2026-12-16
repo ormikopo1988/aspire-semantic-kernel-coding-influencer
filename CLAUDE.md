@@ -42,6 +42,7 @@ Read `docs/standards.md` in full before you write or review code. It holds the r
 These belong to the owner. A factory run works around them and reports what it needed changed, because one closed path in any commit refuses its whole push. A local session edits one only when the owner's task calls for it.
 
 - The factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, `CLAUDE.md`, `docs/standards.md`, `.gitleaksignore`, `.gitleaks.toml`, any `CLAUDE.md` or `.claude/` in another folder, and `src/ChatApp.Client/eslint.config.js` once it is on `main`. The factory's retro task may change the root `CLAUDE.md` and `docs/standards.md`.
+- The .NET build settings in any folder: `Directory.Build.*`, `Directory.Solution.*` and `NuGet.config`.
 - Deployment: `infra/`, `azure.yaml` and `src/ChatApp.AppHost/`, except `src/ChatApp.AppHost/ChatApp.AppHost.csproj`, which upgrades need.
 
 ## Documents to leave alone
