@@ -45,6 +45,11 @@ test("a run without a failure prints one line", async () => {
   expect(output).toMatch(/^OK: 2 checks passed in \d+ s\.\n$/);
 });
 
+test("a check is told to print no colours", async () => {
+  await umbrella([], [planted("a", `console.log("NO_COLOR=" + process.env.NO_COLOR); process.exit(1)`)], root);
+  expect(output).toContain("NO_COLOR=1");
+});
+
 test("the list names every check and its tier, and runs none", async () => {
   expect(await umbrella(["--list"], [fails("slow"), fails("fast", { quick: true })], root)).toBe(0);
   expect(output).toMatch(/^slow +The slow check\nfast +\[quick\] The fast check\n$/);

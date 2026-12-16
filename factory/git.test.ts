@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 import { decide } from "./decide.ts";
 import { bundleCommits, prepareWorkspace, readCommits } from "./git.ts";
 
-vi.setConfig({ testTimeout: 30_000 }); // Git starts slowly on Windows, and one test starts it often.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 }); // Git starts slowly on Windows, and one test starts it often.
 
 let folder: string;
 /** The repository as the agent's runner and the publish runner each check it out. */

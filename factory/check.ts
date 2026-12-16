@@ -21,7 +21,7 @@ const checks: Check[] = [
     what: "The factory's tests pass",
     quick: false,
     folder: "factory",
-    command: ["node", "node_modules/vitest/vitest.mjs", "run"],
+    command: ["node", "node_modules/vitest/vitest.mjs", "run", "--reporter", "minimal"],
     fix: "correct the code, or the test if the test is wrong.",
   },
   {

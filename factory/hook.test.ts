@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const source = join(import.meta.dirname, "..");
 const withPackages = ["factory", "src/ChatApp.Client"];
@@ -60,6 +60,8 @@ beforeAll(() => {
   for (const name of [...withPackages, ".editorconfig", ".gitattributes", ".gitignore"])
     cpSync(join(source, name), join(repository, name), { recursive: true, filter: (path) => !left.includes(basename(path)) });
   git("init", "--quiet", "--initial-branch=main");
+  // On Linux the pattern in .gitignore does not match the links to the packages below, since they are no folders.
+  write({ ".git/info/exclude": "node_modules\n" });
   git("add", "--all");
   git("commit", "--quiet", "--message", "Start");
   const { status, output } = install();

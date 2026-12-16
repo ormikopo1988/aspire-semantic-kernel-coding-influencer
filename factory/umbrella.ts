@@ -83,7 +83,11 @@ async function run(check: Check, root: string): Promise<{ output: string; fix: s
   if (args[0]?.startsWith("node_modules/") && !existsSync(join(cwd, "node_modules")))
     return { output: `The npm packages of ${folder} are not installed.`, fix: `npm ci --prefix ${folder}` };
 
-  const child = spawn(program === "node" ? process.execPath : program, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(program === "node" ? process.execPath : program, args, {
+    cwd,
+    env: { ...process.env, NO_COLOR: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => (output += text));
   try {
