@@ -75,7 +75,7 @@ The labels were created on 2026-12-16. In a new copy of the repository, create t
 | `agent:in-progress`, `agent:blocked`, `needs-a-human` | The state of a run |
 | `area:github-plugin`, `area:writer-session`, `area:writer-app`, `area:memory-service`, `area:chat-ui` | The area a ticket works in |
 
-The tracer (build steps 8 and 9) needs four more:
+The tracer (build steps 8 to 10) needs four more:
 
 ```powershell
 gh label create agent:tracer --color 5319E7 --description "Trigger: the tracer claims, comments on and releases this ticket"
