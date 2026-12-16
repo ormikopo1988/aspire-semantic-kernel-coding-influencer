@@ -1,10 +1,11 @@
-// Moves an agent's commits from its work tree into a bundle, and reads them out of it on another runner. Nothing here
-// trusts the agent: its repository and its bundle are only ever fetched from, and its files are never checked out.
+// Moves an agent's commits from its work tree into a bundle, reads them out of it on another runner, and pushes them.
+// Nothing here trusts the agent: its repository and its bundle are only ever fetched from, and its files are never
+// checked out.
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clean } from "./clean.ts";
-import type { Commit } from "./commits.ts";
+import type { Commit, Hunk } from "./commits.ts";
 
 /** The one ref a bundle carries. */
 const handover = "refs/factory/handover";
@@ -18,14 +19,16 @@ const placeholders = [
 ];
 const fetchOptions = ["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head"];
 
-/** Runs git with nothing of this step's environment, which holds a key or a token. */
-export function git(folder: string, args: string[], input?: string): string {
-  const settings = { "core.hooksPath": "/dev/null", "gc.auto": "0", "transfer.fsckObjects": "true" };
-  const options = Object.entries(settings).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
+type More = { input?: string; settings?: Record<string, string>; environment?: Record<string, string> };
+
+/** Runs git without hooks, and with nothing of this step's environment, which holds a key or a token. */
+export function git(folder: string, args: string[], { input = "", settings, environment }: More = {}): string {
+  const always = { "core.hooksPath": "/dev/null", "gc.auto": "0", "transfer.fsckObjects": "true" };
+  const options = Object.entries({ ...always, ...settings }).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
   try {
     return execFileSync("git", [...options, ...args], {
       cwd: folder,
-      input: input ?? "",
+      input,
       encoding: "utf8",
       stdio: "pipe",
       timeout: 60_000,
@@ -36,6 +39,8 @@ export function git(folder: string, args: string[], input?: string): string {
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_NO_LAZY_FETCH: "1",
         GIT_NO_REPLACE_OBJECTS: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        ...environment,
       },
     });
   } catch (error) {
@@ -98,8 +103,16 @@ export function bundleCommits(
   return count;
 }
 
-/** Reads the commits in a bundle that come after the starting commit, oldest first. None when there is no bundle. */
-export function readCommits(checkout: string, bundle: string, start: string): Commit[] | "unreadable" {
+/**
+ * Reads the commits in a bundle that come after the starting commit, oldest first. None when there is no bundle. The
+ * hunks are read on request only.
+ */
+export function readCommits(
+  checkout: string,
+  bundle: string,
+  start: string,
+  withHunks = false,
+): Commit[] | "unreadable" {
   if (!existsSync(bundle)) return [];
   try {
     // A fetch also takes other files than a bundle, such as one that names a repository elsewhere.
@@ -108,7 +121,13 @@ export function readCommits(checkout: string, bundle: string, start: string): Co
     git(checkout, ["fetch", ...fetchOptions, bundle, `+${handover}:${handover}`]);
     const lines = git(checkout, ["rev-list", "--reverse", "--topo-order", "--parents", `${start}..${handover}`]);
     const commits = lines.split("\n").filter(Boolean).map((line) => line.split(" "));
-    return commits.map(([id, ...parents]) => ({ id: id!, parents, changes: readChanges(checkout, id!) }));
+    return commits.map(([id, ...parents]) => {
+      const changes = readChanges(checkout, id!);
+      if (!withHunks) return { id: id!, parents, changes };
+      const hunks = readHunks(checkout, id!);
+      if (hunks.length !== changes.length) throw new Error(`Commit ${id} cannot be read file by file.`);
+      return { id: id!, parents, changes: changes.map((change, index) => ({ ...change, hunks: hunks[index]! })) };
+    });
   } catch (error) {
     console.error("FAILED: reading the agent's bundle:", (error as Error).message);
     return "unreadable";
@@ -123,4 +142,61 @@ function readChanges(checkout: string, commit: string): Commit["changes"] {
   for (let index = 0; index + 1 < fields.length; index += 2)
     changes.push({ path: fields[index + 1]!, mode: fields[index]!.split(" ")[1]! });
   return changes;
+}
+
+/** For each path that a commit changes, in the order of readChanges, the lines it changes there. */
+function readHunks(checkout: string, commit: string): Hunk[][] {
+  const options = ["--no-commit-id", "--patch", "--unified=0", "--text", "--no-textconv", "--no-ext-diff", "--no-renames"];
+  const files: Hunk[][] = [];
+  // Every line of a file's text has a sign before it here, so no text can pass for one of the two lines looked for.
+  for (const line of git(checkout, ["diff-tree", "-r", ...options, commit]).split("\n")) {
+    if (line.startsWith("diff --git ")) files.push([]);
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!hunk) continue;
+    const [from, lines = 1, newFrom, newLines = 1] = hunk.slice(1).map((count) => (count ? Number(count) : undefined));
+    files.at(-1)!.push({ from: from!, lines, newFrom: newFrom!, newLines });
+  }
+  return files;
+}
+
+/** Fetches a commit that the checkout lacks, as after a forced push. It needs no token in a public repository. */
+export function ensureCommit(checkout: string, url: string, commit: string): void {
+  try {
+    git(checkout, ["cat-file", "-e", `${commit}^{commit}`]);
+  } catch {
+    git(checkout, ["fetch", ...fetchOptions, url, commit]);
+  }
+}
+
+/**
+ * Makes the commits anew on the starting commit, and gives the last one. Only each commit's files are taken over, so
+ * nothing else that the agent wrote into it goes on, such as its message, its author or a signature.
+ */
+export function rewriteCommits(
+  checkout: string,
+  start: string,
+  commits: { id: string; message: string }[],
+  author: { name: string; email: string },
+): string {
+  const settings = { "user.name": author.name, "user.email": author.email };
+  return commits.reduce(
+    (parent, { id, message }) =>
+      git(checkout, ["commit-tree", `${id}^{tree}`, "-p", parent], { input: message, settings }).trim(),
+    start,
+  );
+}
+
+/**
+ * Pushes one commit onto a branch. Git refuses that when the branch holds a commit that this one does not build on. The
+ * token is in the environment of this one command: not in its arguments, and in no file.
+ */
+export function pushCommit(checkout: string, url: string, commit: string, branch: string, token: string): void {
+  const settings = {
+    // Git asks this for the password, and only when the address it was given asks for one.
+    [`credential.${new URL(url).origin}.helper`]:
+      '!f() { echo username=x-access-token; echo "password=$FACTORY_PUSH_TOKEN"; }; f',
+    "http.followRedirects": "false",
+  };
+  const args = ["push", "--quiet", "--no-follow-tags", "--no-recurse-submodules", url, `${commit}:refs/heads/${branch}`];
+  git(checkout, args, { settings, environment: { FACTORY_PUSH_TOKEN: token } });
 }

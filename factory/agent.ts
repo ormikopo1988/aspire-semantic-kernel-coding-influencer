@@ -28,7 +28,8 @@ const model = setting("MODEL");
 const spendLimit = positive("SPEND_LIMIT_USD");
 const timeLimit = positive("TIME_LIMIT_MINUTES");
 const schema = readFileSync(setting("ANSWER_SCHEMA"), "utf8");
-const prompt = readFileSync(setting("PROMPT"), "utf8");
+// The second part is there only for some runs, such as a review that may also fix.
+const prompts = [setting("PROMPT"), process.env.PROMPT_PART].filter((path) => path).map((path) => readFileSync(path!, "utf8"));
 // The checked text that the claim saved: ticket.md and the trusted comments.
 const inputFolder = setting("INPUT_DIR");
 const inputNames = readdirSync(inputFolder).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
@@ -130,7 +131,7 @@ type Ending = {
 };
 
 async function work(): Promise<Ending> {
-  let input = [prompt, ...texts].join("\n");
+  let input = [...prompts, ...texts].join("\n");
   let more = ["--tools", "Bash"];
   let costUsd = 0;
   for (let attempts = 1; ; attempts++) {
