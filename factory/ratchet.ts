@@ -31,7 +31,7 @@ export function ratchet(root: string, name: string, found: string[], repair: str
   report(without(found, listed), `New, and not among the known faults in ${path}:`, repair);
   report(added, `Added to ${path}, a list that may only get shorter:`, `delete these lines from ${path}. Instead, ${repair}`);
   report(
-    without(without(listed, found), added),
+    without(listed, found),
     `Fixed, but still in ${path}:`,
     `delete these lines from ${path}, so that the faults cannot come back unseen.`,
   );
