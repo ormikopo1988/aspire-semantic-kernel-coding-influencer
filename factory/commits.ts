@@ -1,5 +1,6 @@
 // Judges the commits an agent handed over, before anything may push them. It reads nothing: git.ts reads the bundle.
 // Spec: docs/factory/spec.md, section 6, item 8.
+import { zoneJudge } from "./zones.ts";
 
 export type Commit = {
   id: string;
@@ -9,7 +10,8 @@ export type Commit = {
 };
 
 /** The tasks whose agents hand over commits. */
-export type Task = "tracer" | "review" | "implement" | "retro";
+export const tasks = ["tracer", "review", "implement", "retro"] as const;
+export type Task = (typeof tasks)[number];
 
 /** An agent's commits, oldest first, or the fact that its bundle could not be read. */
 export type Handover = {
@@ -18,6 +20,10 @@ export type Handover = {
   commits: Commit[] | "unreadable";
   /** Whether main has the frontend's lint settings: from then on they are closed. */
   lintSettingsAreMerged: boolean;
+  /** For implement: what zones.json holds on main, whose form is not known yet. Without it implement is refused. */
+  zones?: unknown;
+  /** For implement: the labels of its ticket. Missing when they could not be read, and then implement is refused. */
+  labels?: string[];
 };
 
 export const lintSettings = "src/ChatApp.Client/eslint.config.js";
@@ -43,7 +49,7 @@ const isPlain = (path: string) =>
 
 /** Why none of these commits may be pushed, with what shows it in the agent's own words. Nothing when they may be. */
 export function refuseCommits(
-  { start, commits, lintSettingsAreMerged }: Handover,
+  { start, commits, lintSettingsAreMerged, zones, labels }: Handover,
   task: Task,
 ): { reason: string; shown?: string } | undefined {
   if (commits === "unreadable") return { reason: "They could not be read on top of the starting commit." };
@@ -63,11 +69,15 @@ export function refuseCommits(
     (closed.some((entry) => `${path.toLowerCase()}/`.startsWith(entry)) ||
       path.toLowerCase().split("/").slice(1).some((name) => closedNames.includes(name)));
 
+  const refuseInZones = task === "implement" ? zoneJudge(zones, labels) : undefined;
+
   for (const { id, changes } of commits)
     for (const { path, mode } of changes) {
       const shown = `${JSON.stringify(path)} in commit ${id.slice(0, 7)}`;
       if (!isPlain(path)) return { reason: "A path has a name that not every system reads the same way.", shown };
       if (isClosed(path)) return { reason: "They touch a path that no run may change.", shown };
       if (!allowedModes.includes(mode)) return { reason: "They add a link or a submodule.", shown };
+      const reason = refuseInZones?.(path);
+      if (reason) return { reason, shown };
     }
 }
