@@ -1,0 +1,32 @@
+{
+  "areas": {
+    "github-plugin": {
+      "state": "tests first",
+      "seamFiles": [
+        "src/ChatApp.Infrastructure/Plugins/GitHubPlugin/GitHubPlugin.cs",
+        "src/ChatApp.Infrastructure/Factories/PluginFactory.cs"
+      ],
+      "otherFiles": []
+    },
+    "writer-session": {
+      "state": "tests first",
+      "seamFiles": ["src/ChatApp.WebApi/Agents/CreativeWriterSession.cs"],
+      "otherFiles": []
+    },
+    "writer-app": {
+      "state": "tests first",
+      "seamFiles": ["src/ChatApp.WebApi/Agents/CreativeWriterApp.cs", "src/ChatApp.WebApi/Program.cs"],
+      "otherFiles": []
+    },
+    "memory-service": {
+      "state": "tests first",
+      "seamFiles": ["src/ChatApp.KernelMemory/Services/MemoryService.cs", "src/ChatApp.KernelMemory/Program.cs"],
+      "otherFiles": []
+    },
+    "chat-ui": {
+      "state": "tests first",
+      "seamFiles": [],
+      "otherFiles": ["src/ChatApp.Client/src/Chat.tsx"]
+    }
+  }
+}
