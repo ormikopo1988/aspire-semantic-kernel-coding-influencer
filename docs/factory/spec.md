@@ -186,7 +186,7 @@ What counts as what (decided):
 
 ## 5. Accelerators
 
-Every task that runs an agent is three jobs on three separate runners (decided):
+Every task that runs an agent is three jobs on three separate runners (decided). They are in `.github/workflows/run-task.yml`, which a small workflow per task calls:
 
 1. **claim** holds the App token and no agent. It checks who started the run, claims the item and saves the input files.
 2. **agent** holds the model key and no App token. It hands over only a structured answer, its commits as a git bundle, the cleaned transcript, the run's time and cost, and screenshots once UI tickets need them. Commits that hold a known form of secret are not handed over, because the bundle is public.
@@ -196,18 +196,18 @@ Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the com
 
 ### Review (first)
 
-- **Trigger**: label `agent:review` on a PR whose branch is in this repository. Implement and retro add it to their own PRs; the owner adds it to any other.
+- **Trigger**: label `agent:review` on a PR whose branch is in this repository and which goes into the default branch. Implement and retro add it to their own PRs; the owner adds it to any other. The event is `pull_request_target`, which takes the workflow and the factory's code from the default branch: with `pull_request`, a PR could bring its own version of them and read the secrets (read). So no step runs a file of the PR outside the agent's sandbox.
 - **Inputs**: the diff against the current base; `docs/standards.md` from the base branch, so a PR cannot loosen its own rules; the ticket named by `Closes #n`, or "no spec". All text comes from the owner or the App.
 - **Outputs**: one verdict comment with a section for Standards and one for Spec, plus the rules it wanted and could not find; inline comments; small fix commits on factory PRs only, one per fix, limited to lines the PR changed. On the owner's PRs it only comments. The structured answer holds a verdict from a fixed list (`pass`, `findings`), the findings with file and line, and the missing rules.
 - **Labels moved**: `agent:review` to `agent:in-progress`, then none on success, and the draft becomes ready for review. `agent:blocked` on failure, and the PR stays a draft.
 - **No double work**: one concurrency group per PR, never cancelled, plus the claim label.
 - **Human re-entry**: the owner reads a ready PR, then merges it, asks for more by putting `agent:review` back, or closes it.
-- **Loop cap**: 3 tries per PR, counted from the factory's own status comments, then `needs-a-human`.
+- **Loop cap**: 3 failed tries over the PR's whole life, counted from the factory's own status comments, then `needs-a-human`. Every failed try after that ends there too.
 - **Needs first**: the standards file, the PR check, trust.
 - **Gate**: none.
 - **Moves the Problem by**: being the brake that lets every later PR exist. It does not shorten the wait for the owner.
 
-A review whose transcript does not show the standards file read in full fails with no verdict.
+A review whose transcript does not show the standards file read in full fails with no verdict. A defect that breaks no rule is reported under Spec. When the PR gets a new commit during a review, the verdict is still posted, and names the commit it covers.
 
 ### Implement
 
@@ -305,7 +305,7 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 3. **Whose text reaches the agent.** Ticket and PR text only when the owner or the App wrote it; comments only from the same two, without the factory's own status comments. It arrives as input files, never inside a shell command or the workflow's own expressions.
 4. **Text edited by an outsider.** If an outsider ever edited the body, the title or a trusted comment, before or after the trigger, the run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
 5. **Who writes, and what stops it approving or merging.** The App. Its code can only post a comment-type review and has no merge action. The rulesets below require the owner's approval.
-6. **Where the credentials live.** The App token exists only in the claim and publish jobs, on single steps. The model key exists only in the agent job. The agent step's environment is an allowlist: the model key, `HOME`, `PATH` and the toolchain's variables. Checkouts keep no credentials.
+6. **Where the credentials live.** The App token exists only in the claim and publish jobs, on single steps. For a review, the publish job's token may also write contents, because GitHub reportedly wants that for taking the draft state off a PR (read); nothing there pushes. The model key exists only in the agent job. The agent step's environment is an allowlist: the model key, `HOME`, `PATH` and the toolchain's variables. Checkouts keep no credentials.
 7. **Agent-written files that token steps read.** The structured answer, the git bundle, the screenshots and the cleaned transcript, all as data. The item number, base commit, branch name and author come from the orchestrator or the API, never from the agent. Text posted under the App's name first loses HTML comments, closing keywords and mentions.
 8. **Paths no run may change.** The commits must form one line on the starting commit, without merges. The publish job checks every commit's paths before the push, without regard to capitals, and refuses the whole push if one is closed, has a name that some systems read differently, or is a link or a submodule. Closed are:
    - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, `.gitleaksignore` and `.gitleaks.toml`, any `CLAUDE.md` or `.claude/` below the root, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
@@ -374,6 +374,7 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 | The PR check can be tied to GitHub Actions as its source | Step 4 | Repository owner | Settled 2026-12-16: the rule names app 15368, GitHub Actions (seen) |
 | The harness sandbox with a strict network allowlist works on a hosted runner, and `dotnet` and `npm` work inside it | Step 9. If not, block other hosts with firewall rules on the runner | Repository owner | Settled 2026-12-16: an unlisted host was refused, and npm and NuGet worked, [in this run](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49802535068) (seen) |
 | The harness flags behave as documented together: `--bare`, `--json-schema`, `--max-budget-usd`, and resuming a run without tools | Step 9 | Repository owner | Settled 2026-12-16: a [valid answer](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49802535068), a [spend-limit stop](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49802854845) and [two repairs without tools](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49803097595) (seen) |
+| The App's token may take the draft state off a PR | Step 11, with the first reviewed draft. If not, the owner marks PRs ready | Repository owner | Open |
 | The Anthropic workspace limit stops runs at 50 USD | Read the Console after step 9. Do not spend to the limit to see it | Repository owner | Open |
 | Cost and duration per run; whether `claude-sonnet-5-5` is enough for implement | Steps 9, 11 and 14, then the first 5 PRs | Repository owner | Open. Step 9, 2026-12-16: the test ticket took 29 s and 0.02 USD; an invalid answer with two repairs took 39 s and 0.04 USD (seen). Step 11, 2026-12-16: [a run whose commit passed](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49842922308) took 78 s over three jobs and 0.007 USD, and [a run whose commit was refused](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49843272981) took 58 s and 0.004 USD (seen) |
 | The PR check stays under 10 minutes on a hosted runner | Step 3 | Repository owner | Settled 2026-12-16: [60 s with empty package caches](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49778359752) (seen) |
