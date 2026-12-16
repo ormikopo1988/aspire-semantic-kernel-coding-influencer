@@ -25,7 +25,7 @@ The application consists of 2 main projects:
 ### Prerequisites for local development
 
 - .NET 10 SDK (pinned in `global.json`), and the .NET 9 runtime to run the app
-- VSCode or Visual Studio 2022 17.12
+- VSCode or Visual Studio 2026
 - [Node.js 22](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)
 - [Azure CLI (az)](https://aka.ms/install-azcli)
 - [Azure Developer CLI (azd)](https://aka.ms/install-azd)

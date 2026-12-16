@@ -1,10 +1,13 @@
 name: PR check
 
-# No path filter: the check is required on main, and a required check that never starts blocks the PR.
+# No path filter: the ruleset on main (spec step 4) requires this check, and a required check that never starts blocks the PR.
 # Never pull_request_target: this job runs code from the PR, so it must not see secrets or a write token.
 on:
   pull_request:
     branches: [main]
+    # The defaults plus edited: pointing an existing PR at main must start the check too.
+    # It stays unfiltered, so title edits also run it: a skipped job would count as a pass.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

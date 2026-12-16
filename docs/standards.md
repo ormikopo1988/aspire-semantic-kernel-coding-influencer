@@ -30,7 +30,7 @@ Let exceptions travel. The outermost layer, and only that layer, turns them into
 
 **Follow:** `GitHubPlugin` throws when a request fails, and `ChatController` turns a `YamlException` into a chat message.
 
-**Today:** the three `Store...` methods of `MemoryService` catch everything and return `false`. `LoadFiles` in `AddContent.razor` ignores that result, so a failed file upload is reported as stored.
+**Today:** the three `Store...` methods of `MemoryService` catch everything and return `false`. `LoadFiles` in `AddContent.razor` ignores that result, so a failed file upload is reported as stored. In the frontend, the `catch` in `Chat.tsx` shows chat protocol errors and silently drops every other error.
 
 ## 4. Delete only what this session created
 

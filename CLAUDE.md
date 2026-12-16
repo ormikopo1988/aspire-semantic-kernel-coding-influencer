@@ -22,7 +22,7 @@ Run every command from the repository root. None of them needs Azure.
 **After changing a C# file**, in this order:
 
 1. `dotnet test src/ChatApp.sln`
-2. `dotnet build src/ChatApp.sln`. Run it even when the tests pass: `dotnet test` compiles only `ChatApp.Tests` and the projects it references, so it stays green while `ChatApp.WebApi`, `ChatApp.KernelMemory` or `ChatApp.AppHost` does not compile.
+2. `dotnet build src/ChatApp.sln`. Run it even when the tests pass: `dotnet test` compiles only `ChatApp.Tests` and the projects it references, so it stays green while any other project, such as `ChatApp.WebApi`, does not compile.
 3. `dotnet format src/ChatApp.sln --verify-no-changes --no-restore`
 
 **After changing a frontend file** (`src/ChatApp.Client`), in this order:
