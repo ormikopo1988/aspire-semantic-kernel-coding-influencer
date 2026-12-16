@@ -1,15 +1,18 @@
 // Runs run.ts as the workflow does, as its own process, against a fake GitHub that keeps one ticket in memory.
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { bundleCommits, prepareWorkspace } from "./git.ts";
 
 const owner = { __typename: "User", databaseId: 4105189 };
 const app = { __typename: "Bot", databaseId: 369840361 };
 const outsider = { __typename: "User", databaseId: 583231 };
+
+vi.setConfig({ testTimeout: 30_000 }); // Git starts slowly on Windows.
 
 let ticket: { labels: string[]; comments: string[] };
 /** What GraphQL tells about the ticket, beside its labels. Its lists are whole here, and answerQuery cuts them up. */
@@ -20,8 +23,10 @@ let spoil: (answer: any) => unknown;
 let broken: string[];
 let github: Server;
 let folder: string;
+let startCommit: string;
 
 beforeEach(async () => {
+  startCommit = "a".repeat(40);
   ticket = { labels: [], comments: [] };
   told = {
     __typename: "Issue",
@@ -98,18 +103,44 @@ function answer(request: string, authorization: string | undefined, text: string
 
 type Ended = { exitCode: number; output: string; log: string; errors: string };
 
-function run(stage: string, jobStatus = "success", changes: Record<string, string> = {}): Promise<Ended> {
+/** What the agent's job handed over: an answer, unless it is undefined, and a commit that adds an empty file. */
+function handOver(answer?: string, path?: string): void {
+  const results = join(folder, "results");
+  mkdirSync(results);
+  if (answer !== undefined) writeFileSync(join(results, "answer.json"), answer);
+  if (path === undefined) return;
+
+  const checkout = join(folder, "checkout");
+  const workspace = join(folder, "workspace");
+  const git = (where: string, ...args: string[]) => execFileSync("git", args, { cwd: where, encoding: "utf8" });
+  git(folder, "init", "--quiet", checkout);
+  const author = ["-c", "user.name=Someone", "-c", "user.email=someone@example.test"];
+  git(checkout, ...author, "commit", "--quiet", "--allow-empty", "--message", "The starting commit");
+  prepareWorkspace(checkout, workspace);
+  mkdirSync(dirname(join(workspace, path)), { recursive: true });
+  writeFileSync(join(workspace, path), "");
+  git(workspace, "add", "--all");
+  git(workspace, "commit", "--quiet", "--message", "Add a file");
+  bundleCommits(workspace, checkout, join(results, "commits.bundle"), []);
+  startCommit = git(checkout, "rev-parse", "HEAD").trim();
+}
+
+const done = JSON.stringify({ outcome: "done", summary: "Added a file." });
+
+function run(stage: string, agentResult = "success", changes: Record<string, string> = {}): Promise<Ended> {
   const outputFile = join(folder, "output");
   writeFileSync(outputFile, "");
   const env = {
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot, // Windows needs it to open a socket.
+    AGENT_RESULT: agentResult,
     APP_TOKEN: "app-token",
+    CHECKOUT: join(folder, "checkout"),
     FACTORY_APP_ID: "369840361",
     FACTORY_TRUSTED_IDS: "4105189",
     INPUT_DIR: join(folder, "input"),
     ISSUE_NUMBER: "7",
-    JOB_STATUS: jobStatus,
+    RESULTS_DIR: join(folder, "results"),
     GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
     GITHUB_GRAPHQL_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}/graphql`,
     GITHUB_OUTPUT: outputFile,
@@ -117,6 +148,7 @@ function run(stage: string, jobStatus = "success", changes: Record<string, strin
     GITHUB_RUN_ID: "42",
     GITHUB_SERVER_URL: "https://github.test",
     SENDER_ID: "4105189",
+    START_COMMIT: startCommit,
     ...changes,
   };
   return new Promise((resolve) => {
@@ -147,19 +179,64 @@ test("a ticket that another run holds is left as it is, and no claim is reported
 
 test("the release after a good run takes the claim off and comments with a link to the run", async () => {
   ticket.labels = ["bug", "agent:in-progress"];
+  handOver(done, "docs/a.md");
   expect(await run("publish")).toMatchObject({ exitCode: 0 });
   expect(ticket.labels).toEqual(["bug"]);
   expect(ticket.comments).toEqual([expect.stringContaining("https://github.test/owner/repository/actions/runs/42")]);
+  expect(ticket.comments[0]).toContain("Commits that passed the checks: 1.");
+  expect(ticket.comments[0]).toContain("> Added a file.");
 });
 
-test.for(["failure", "cancelled"])("the release after a run that ended in %s blocks the ticket", async (jobStatus) => {
+test("commits that touch a closed path are refused, and the claim is released", async () => {
   ticket.labels = ["agent:in-progress"];
-  expect(await run("publish", jobStatus)).toMatchObject({ exitCode: 0 });
+  handOver(done, ".github/workflows/a.yml");
+  expect(await run("publish")).toMatchObject({ exitCode: 0 });
+  expect(ticket.labels).toEqual(["agent:blocked"]);
+  expect(ticket.comments).toEqual([expect.stringContaining('".github/workflows/a.yml"')]);
+});
+
+test("a bundle for another starting commit is refused, and the claim is released", async () => {
+  ticket.labels = ["agent:in-progress"];
+  handOver(done, "docs/a.md");
+  expect(await run("publish", "success", { START_COMMIT: "a".repeat(40) })).toMatchObject({ exitCode: 0 });
+  expect(ticket.labels).toEqual(["agent:blocked"]);
+  expect(ticket.comments).toEqual([expect.stringContaining("could not be read on top of the starting commit")]);
+});
+
+test("the frontend's lint settings are closed once main has them", async () => {
+  handOver(done, "src/ChatApp.Client/eslint.config.js");
+  await run("publish");
+  const merged = join(folder, "checkout", "src", "ChatApp.Client");
+  mkdirSync(merged, { recursive: true });
+  writeFileSync(join(merged, "eslint.config.js"), "");
+  await run("publish");
+  expect(ticket.comments).toEqual([
+    expect.stringContaining("Commits that passed the checks: 1."),
+    expect.stringContaining("They touch a path that no run may change."),
+  ]);
+});
+
+test.for<[string, string | undefined]>([
+  ["is missing", undefined],
+  ["is no JSON", "{"],
+])("the claim is released when the answer %s", async ([, answer]) => {
+  ticket.labels = ["agent:in-progress"];
+  handOver(answer);
+  expect(await run("publish")).toMatchObject({ exitCode: 0 });
+  expect(ticket.labels).toEqual(["agent:blocked"]);
+  expect(ticket.comments).toEqual([expect.stringContaining("does not have the required form")]);
+});
+
+const endings = ["failure", "cancelled", "skipped"];
+test.for(endings)("the release after an agent job that ended in %s blocks the ticket", async (agentResult) => {
+  ticket.labels = ["agent:in-progress"];
+  expect(await run("publish", agentResult)).toMatchObject({ exitCode: 0 });
   expect(ticket.labels).toEqual(["agent:blocked"]);
   expect(ticket.comments).toEqual([expect.stringContaining("did not succeed")]);
 });
 
 test("the release passes when the claim label is already gone", async () => {
+  handOver(done);
   expect(await run("publish")).toMatchObject({ exitCode: 0 });
   expect(ticket.comments).toHaveLength(1);
 });
@@ -184,6 +261,7 @@ test("a whole run that fails, then one that succeeds after the trigger is put ba
   ticket.labels.push("agent:tracer");
   await run("claim");
   expect(ticket.labels).toEqual(["bug", "agent:in-progress"]);
+  handOver(done);
   await run("publish", "success");
   expect(ticket.labels).toEqual(["bug"]);
   expect(ticket.comments).toHaveLength(2);

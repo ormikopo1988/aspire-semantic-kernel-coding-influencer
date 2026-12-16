@@ -1,11 +1,13 @@
-// The agent step: runs the pinned harness on the ticket, and leaves its answer, its cleaned transcript and what the run
-// cost as files in AGENT_FOLDER/results. Spec: docs/factory/spec.md, build step 9.
+// The agent step: runs the pinned harness on the ticket in a copy of CHECKOUT. It leaves the answer, the commits as a
+// bundle, the cleaned transcript and what the run cost as files in AGENT_FOLDER/results, and nothing else leaves the
+// agent's job. Spec: docs/factory/spec.md, build steps 9 and 10.
 // Usage: node factory/agent.ts <the command that starts the harness>
 // Give this step the model key and never a GitHub token.
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { clean, cleanLines } from "./clean.ts";
+import { bundleCommits, prepareWorkspace } from "./git.ts";
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -33,13 +35,15 @@ const inputNames = readdirSync(inputFolder).sort((a, b) => a.localeCompare(b, "e
 const texts = inputNames.map((name) => `<${name}>\n${readFileSync(join(inputFolder, name), "utf8")}</${name}>\n`);
 
 const maxAttempts = 3; // The first answer and two repairs.
+const checkout = setting("CHECKOUT");
 const folder = resolve(setting("AGENT_FOLDER"));
 const workspace = join(folder, "workspace");
 const home = join(folder, "home");
 // npm and dotnet write here. Opening all of home would let a command plant a .bashrc, which the harness's next start
 // reads outside the sandbox.
 const caches = [".npm", ".nuget", ".dotnet", ".local/share"].map((name) => join(home, name));
-for (const path of [workspace, ...caches]) mkdirSync(path, { recursive: true });
+for (const path of caches) mkdirSync(path, { recursive: true });
+prepareWorkspace(checkout, workspace);
 
 // Everything the harness gets. Nothing else of this step's environment is passed on.
 const environment: NodeJS.ProcessEnv = {
@@ -179,3 +183,7 @@ const results = join(folder, "results");
 mkdirSync(results);
 for (const [name, text] of Object.entries(files)) writeFileSync(join(results, name), text);
 appendFileSync(setting("GITHUB_OUTPUT"), "cleaned=true\n");
+
+// Last, because it stops this step when the commits cannot be handed over, and the transcript is needed then.
+if (outcome === "valid")
+  console.log(`Commits: ${bundleCommits(workspace, checkout, join(results, "commits.bundle"), [modelKey])}`);
