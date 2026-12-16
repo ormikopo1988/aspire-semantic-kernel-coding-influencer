@@ -1,6 +1,7 @@
 name: Tracer
 
 # The thinnest run of the factory, with no agent: claim a ticket, comment and release it. Spec: docs/factory/spec.md, step 8.
+# The claim refuses a label or a text that is not trusted: section 6 of the spec, decided in factory/decide.ts.
 # GitHub starts this workflow only from the version on the default branch.
 on:
   issues:
@@ -50,6 +51,12 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          # Checked against the ticket's timeline. A run started by another run or by a schedule leaves it out.
+          SENDER_ID: ${{ github.event.sender.id }}
+          FACTORY_TRUSTED_IDS: ${{ vars.FACTORY_TRUSTED_IDS }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          # Receives the ticket's text, checked, as files for an agent step.
+          INPUT_DIR: ${{ runner.temp }}/input
         run: node factory/run.ts claim
 
       # Stands where a task's work will be, and proves that a crash between claim and release still releases.
