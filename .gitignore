@@ -29,6 +29,8 @@ x86/
 bld/
 [Bb]in/
 [Oo]bj/
+# On Linux the JavaScript project SDK creates a folder literally named "obj\Debug"
+[Oo]bj\\*/
 [Ll]og/
 [Ll]ogs/
 
