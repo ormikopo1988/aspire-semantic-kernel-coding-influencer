@@ -45,9 +45,25 @@ export function git(folder: string, args: string[], input?: string): string {
   }
 }
 
-/** Gives the agent a repository of its own at the checkout's commit, with a name to commit under and no remote. */
-export function prepareWorkspace(checkout: string, workspace: string): void {
+/** The two ends of a PR, as commits that the checkout holds. */
+export type Range = { base: string; head: string };
+
+/**
+ * Gives the agent a repository of its own at the checkout's commit, with a name to commit under and no remote.
+ * For a PR it stands at the PR's newest commit, and a branch named base marks what the PR goes into.
+ */
+export function prepareWorkspace(checkout: string, workspace: string, pullRequest?: Range): void {
   git(checkout, ["clone", "--quiet", "--no-local", "--no-tags", checkout, workspace]);
+  if (pullRequest) {
+    // A fetch asks for refs, so both commits get one first. That fails when the PR's commit is no longer there.
+    const refs = Object.entries(pullRequest).map(([name, commit]) => {
+      git(checkout, ["update-ref", `refs/factory/${name}`, commit]);
+      return `+refs/factory/${name}:refs/heads/${name}`;
+    });
+    git(workspace, ["fetch", ...fetchOptions, checkout, ...refs]);
+    git(workspace, ["checkout", "--quiet", "--detach", "refs/heads/head"]);
+    git(workspace, ["branch", "--quiet", "-D", "head"]);
+  }
   git(workspace, ["remote", "remove", "origin"]);
   git(workspace, ["config", "user.name", "Software factory agent"]);
   git(workspace, ["config", "user.email", "agent@factory.invalid"]);
@@ -55,14 +71,20 @@ export function prepareWorkspace(checkout: string, workspace: string): void {
 }
 
 /**
- * Bundles what the agent committed on top of the checkout's commit, and says how many commits that is. No file when
+ * Bundles what the agent committed on top of the commit it started from, and says how many commits that is. No file when
  * there is none. Throws when they hold a secret: the bundle becomes public, and nothing can be cleaned out of it.
  */
-export function bundleCommits(workspace: string, checkout: string, bundle: string, secrets: string[]): number {
+export function bundleCommits(
+  workspace: string,
+  checkout: string,
+  bundle: string,
+  secrets: string[],
+  start = "HEAD",
+): number {
   // Commands in an agent's repository could run what it planted there. A fetch from it is the way git calls safe:
   // https://git-scm.com/docs/git#_security
   git(checkout, ["fetch", ...fetchOptions, workspace, `+HEAD:${handover}`]);
-  const range = [`HEAD..${handover}`];
+  const range = [`${start}..${handover}`];
   const count = Number(git(checkout, ["rev-list", "--count", ...range]));
   if (count === 0) return 0;
 
@@ -72,7 +94,7 @@ export function bundleCommits(workspace: string, checkout: string, bundle: strin
   const added = changes.split("\n").filter((line) => !line.startsWith("-")).join("\n");
   if (clean(added, secrets) !== added)
     throw new Error("The agent's commits hold a secret, so they are not handed over. Its form is in factory/clean.ts.");
-  git(checkout, ["bundle", "create", "--quiet", bundle, handover, "^HEAD"]);
+  git(checkout, ["bundle", "create", "--quiet", bundle, handover, `^${start}`]);
   return count;
 }
 

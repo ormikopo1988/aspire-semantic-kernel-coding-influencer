@@ -1,8 +1,7 @@
 name: Tracer
 
 # The thinnest run of the factory: claim a ticket, run the agent on it, check its commits, comment and release it.
-# Spec: docs/factory/spec.md, steps 8 to 10, and section 5 for the three jobs.
-# The claim refuses a label or a text that is not trusted, and publish refuses commits: both in factory/decide.ts.
+# Spec: docs/factory/spec.md, steps 8 to 10. The three jobs are in run-task.yml.
 # GitHub starts this workflow only from the version on the default branch.
 on:
   issues:
@@ -18,197 +17,22 @@ concurrency:
   group: tracer-${{ github.event.label.name == 'agent:tracer' && github.event.issue.number || github.run_id }}
   cancel-in-progress: false
 
-defaults:
-  run:
-    shell: bash
-
-# The model key and the App's token never share a runner. Only the two artifacts and the outputs below pass between jobs.
 jobs:
-  claim:
-    name: Claim
+  tracer:
+    name: Tracer
     # Every label on any ticket starts this workflow, so the filter sits here.
     if: github.event.label.name == 'agent:tracer'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # GitHub sets these also when the job fails or is cancelled after the claim.
-    outputs:
-      claimed: ${{ steps.claim.outputs.claimed }}
-      attempt: ${{ github.run_attempt }}
-    steps:
-      - name: Check out the factory
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Mint the App's token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-issues: write
-
-      - name: Claim the ticket
-        id: claim
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          # Checked against the ticket's timeline. A run started by another run or by a schedule leaves it out.
-          SENDER_ID: ${{ github.event.sender.id }}
-          FACTORY_TRUSTED_IDS: ${{ vars.FACTORY_TRUSTED_IDS }}
-          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
-          # Receives the ticket's text, checked, as files for an agent step.
-          INPUT_DIR: ${{ runner.temp }}/input
-        run: node factory/run.ts claim
-
-      # The agent's runner has no token to read the ticket with, and must see the text that was checked.
-      - name: Hand the checked text to the agent
-        if: steps.claim.outputs.claimed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: agent-input
-          path: ${{ runner.temp }}/input
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
-
-      # Proves at no cost that a run whose claim job fails, and whose agent never starts, still releases.
-      # Like the other labels that start with tracer:, it counts only when it is on the ticket before the trigger is added.
-      - name: Fail on purpose
-        if: steps.claim.outputs.claimed == 'true' && contains(github.event.issue.labels.*.name, 'tracer:fail')
-        run: exit 1
-
-  agent:
-    name: Agent
-    needs: claim
-    # "Re-run failed jobs" keeps the claim job of an earlier attempt, whose claim is gone: then no agent may start.
-    if: needs.claim.outputs.claimed == 'true' && needs.claim.outputs.attempt == github.run_attempt
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out the factory
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      # Without install scripts: the harness's own program needs none.
-      - name: Install the pinned agent harness
-        run: npm ci --prefix factory --omit=dev --ignore-scripts
-
-      # The harness builds its sandbox with these two programs. Ubuntu lets bubblewrap do so only with this profile:
-      # https://code.claude.com/docs/en/sandbox-troubleshooting
-      # Ubuntu 26.04 ships a profile of its own for bubblewrap. It wins over this one, and stops the harness from making
-      # the second namespace that every command runs in.
-      - name: Set up the sandbox
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap socat
-          sudo tee /etc/apparmor.d/bwrap > /dev/null <<'PROFILE'
-          abi <abi/4.0>,
-          include <tunables/global>
-
-          profile bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-            include if exists <local/bwrap>
-          }
-          PROFILE
-          shipped=/etc/apparmor.d/bwrap-userns-restrict
-          if [ -e "$shipped" ]; then
-            sudo mkdir -p /etc/apparmor.d/disable
-            sudo ln -sf "$shipped" /etc/apparmor.d/disable/
-            sudo apparmor_parser --remove "$shipped"
-          fi
-          sudo systemctl reload apparmor
-          # Both namespaces, so that a sandbox that cannot work stops the run here, before it costs anything.
-          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev unshare --user --map-root-user true
-
-      - name: Fetch the checked text
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: agent-input
-          path: ${{ runner.temp }}/input
-
-      # Holds the model key and never the App's token. The agent works in a copy of this checkout and can write only
-      # there, so it cannot change the code that takes out its commits.
-      - name: Run the agent
-        id: agent
-        env:
-          AGENT_FOLDER: ${{ runner.temp }}/agent
-          ANSWER_SCHEMA: factory/tracer/${{ contains(github.event.issue.labels.*.name, 'tracer:bad-answer') && 'impossible' || 'answer' }}.schema.json
-          ANTHROPIC_API_KEY: ${{ secrets.FACTORY_ANTHROPIC_API_KEY }}
-          CHECKOUT: ${{ github.workspace }}
-          INPUT_DIR: ${{ runner.temp }}/input
-          MODEL: claude-sonnet-5-5
-          PROMPT: factory/tracer/prompt.md
-          # The first response alone costs more than the lower limit.
-          SPEND_LIMIT_USD: ${{ contains(github.event.issue.labels.*.name, 'tracer:over-budget') && '0.001' || '0.25' }}
-          TIME_LIMIT_MINUTES: 5
-        run: node factory/agent.ts "$GITHUB_WORKSPACE/factory/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
-
-      # All that leaves this runner: the answer, the commits as a bundle, the transcript and the run's cost. Public in
-      # effect, so only what the agent step reports as cleaned. A failed run needs its transcript most.
-      - name: Hand over the results
-        if: always() && steps.agent.outputs.cleaned == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: agent-results
-          path: ${{ runner.temp }}/agent/results
-          if-no-files-found: error
-          overwrite: true
-
-  publish:
-    name: Publish
-    needs: [claim, agent]
-    # always(): also when a job before it failed, was cancelled or never started. Only a claim this run made, never
-    # another run's.
-    if: always() && needs.claim.outputs.claimed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out the factory
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Mint the App's token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-issues: write
-
-      - name: Fetch the agent's results
-        if: needs.agent.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: agent-results
-          path: ${{ runner.temp }}/results
-
-      # always(): whatever is missing, the claim is released. The results are data here: nothing of them is run or
-      # checked out, and the starting commit comes from GitHub.
-      - name: Check the commits and release the ticket
-        if: always()
-        env:
-          AGENT_RESULT: ${{ needs.agent.result }}
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          CHECKOUT: ${{ github.workspace }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          RESULTS_DIR: ${{ runner.temp }}/results
-          START_COMMIT: ${{ github.sha }}
-        run: node factory/run.ts publish
+    uses: ./.github/workflows/run-task.yml
+    # The labels that start with tracer: count only when they are on the ticket before the trigger is added.
+    with:
+      task: tracer
+      number: ${{ github.event.issue.number }}
+      model: claude-sonnet-5-5
+      # The first response alone costs more than the lower limit.
+      spend-limit-usd: ${{ contains(github.event.issue.labels.*.name, 'tracer:over-budget') && '0.001' || '0.25' }}
+      time-limit-minutes: 5
+      schema: ${{ contains(github.event.issue.labels.*.name, 'tracer:bad-answer') && 'impossible' || 'answer' }}
+      fail-after-claim: ${{ contains(github.event.issue.labels.*.name, 'tracer:fail') }}
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      FACTORY_ANTHROPIC_API_KEY: ${{ secrets.FACTORY_ANTHROPIC_API_KEY }}
