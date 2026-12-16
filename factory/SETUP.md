@@ -75,11 +75,13 @@ The labels were created on 2026-12-16. In a new copy of the repository, create t
 | `agent:in-progress`, `agent:blocked`, `needs-a-human` | The state of a run |
 | `area:github-plugin`, `area:writer-session`, `area:writer-app`, `area:memory-service`, `area:chat-ui` | The area a ticket works in |
 
-The tracer (build step 8) needs two more:
+The tracer (build steps 8 and 9) needs four more:
 
 ```powershell
 gh label create agent:tracer --color 5319E7 --description "Trigger: the tracer claims, comments on and releases this ticket"
 gh label create tracer:fail --color D4C5F9 --description "On the ticket before agent:tracer: the tracer fails on purpose"
+gh label create tracer:bad-answer --color D4C5F9 --description "On the ticket before agent:tracer: no answer of the agent can be valid"
+gh label create tracer:over-budget --color D4C5F9 --description "On the ticket before agent:tracer: the spend limit is below the cost of one response"
 ```
 
 Under **Settings > Actions > General**, leave **Allow GitHub Actions to create and approve pull requests** off. This must print `false`:

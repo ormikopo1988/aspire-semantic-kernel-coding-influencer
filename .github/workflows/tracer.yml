@@ -20,7 +20,7 @@ jobs:
     # Every label on any ticket starts this workflow, so the filter sits here.
     if: github.event.label.name == 'agent:tracer'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # On the job and not the workflow, so that runs for other labels never enter the queue.
     concurrency:
       group: tracer-${{ github.event.issue.number }}
@@ -37,6 +37,28 @@ jobs:
         with:
           node-version: 22
 
+      # Without install scripts: the harness's own program needs none.
+      - name: Install the pinned agent harness
+        run: npm ci --prefix factory --omit=dev --ignore-scripts
+
+      # The harness builds its sandbox with these two programs. Ubuntu lets bubblewrap do so only with this profile:
+      # https://code.claude.com/docs/en/sandbox-troubleshooting
+      - name: Set up the sandbox
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          sudo tee /etc/apparmor.d/bwrap > /dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          PROFILE
+          sudo systemctl reload apparmor
+          bwrap --unshare-all --ro-bind / / true
+
       - name: Mint the App's token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -52,11 +74,41 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: node factory/run.ts claim
 
-      # Stands where a task's work will be, and proves that a crash between claim and release still releases.
-      # The label counts only when it is on the ticket before the trigger is added.
+      # Proves at no cost that a crash between claim and release still releases.
+      # Like the other labels that start with tracer:, it counts only when it is on the ticket before the trigger is added.
       - name: Fail on purpose
         if: steps.claim.outputs.claimed == 'true' && contains(github.event.issue.labels.*.name, 'tracer:fail')
         run: exit 1
+
+      # Holds the model key and never the App's token. The agent can write only to its own folder, not to this checkout,
+      # so it cannot change the code that the release runs.
+      - name: Run the agent
+        id: agent
+        if: steps.claim.outputs.claimed == 'true'
+        env:
+          AGENT_FOLDER: ${{ runner.temp }}/agent
+          ANSWER_SCHEMA: factory/tracer/${{ contains(github.event.issue.labels.*.name, 'tracer:bad-answer') && 'impossible' || 'answer' }}.schema.json
+          ANTHROPIC_API_KEY: ${{ secrets.FACTORY_ANTHROPIC_API_KEY }}
+          MODEL: claude-sonnet-5-5
+          PROMPT: factory/tracer/prompt.md
+          # The first response alone costs more than the lower limit.
+          SPEND_LIMIT_USD: ${{ contains(github.event.issue.labels.*.name, 'tracer:over-budget') && '0.001' || '0.25' }}
+          TIME_LIMIT_MINUTES: 5
+        run: node factory/agent.ts "$GITHUB_WORKSPACE/factory/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+
+      # Public in effect, so only what the agent step reports as cleaned. A failed run needs its transcript most.
+      - name: Keep the cleaned transcript
+        if: always() && steps.agent.outputs.cleaned == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-transcript
+          path: ${{ runner.temp }}/agent/results
+          if-no-files-found: error
+
+      # Stands where a task will act on the answer.
+      - name: Read the answer
+        if: steps.agent.outcome == 'success'
+        run: jq -e '.outcome == "done"' "$RUNNER_TEMP/agent/results/answer.json"
 
       # always(): also after a failed or cancelled step. Only a claim this run made, never another run's.
       - name: Release the ticket
