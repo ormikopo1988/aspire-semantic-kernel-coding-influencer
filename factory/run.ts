@@ -1,13 +1,25 @@
 // The thin layer around decide.ts: reads GitHub into a snapshot, and carries out the actions that come back.
 // The workflow runs it with Node alone, so it must not import a package.
 // Usage: node factory/run.ts <claim|publish>
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Action, claimLabel, decide, type Snapshot } from "./decide.ts";
+import { readItem } from "./item.ts";
 
 function setting(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set. Fix: pass it in the workflow step that runs factory/run.ts.`);
   return value;
+}
+
+/** The numeric account ids in a setting, separated by commas. */
+function ids(name: string): number[] {
+  const entries = setting(name)
+    .split(",")
+    .map((entry) => entry.trim());
+  if (!entries.every((entry) => /^[1-9]\d*$/.test(entry)))
+    throw new Error(`${name} must hold numeric account ids. Fix: see factory/SETUP.md, step 5.`);
+  return entries.map(Number);
 }
 
 const repository = setting("GITHUB_REPOSITORY");
@@ -37,9 +49,16 @@ const removeLabel = (label: string) => call("DELETE", `/labels/${encodeURICompon
 async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
   switch (stage) {
     case "claim": {
-      // Read now and not from the event: a run that waited would see old labels. A ticket holds at most 100.
-      const labels = (await (await call("GET", "/labels?per_page=100")).json()) as { name: string }[];
-      return { stage, labels: labels.map((label) => label.name) };
+      // Read now and not from the event: a run that waited would see old labels and old text.
+      const item = await readItem(
+        setting("GITHUB_GRAPHQL_URL"),
+        setting("APP_TOKEN"),
+        repository,
+        Number(setting("ISSUE_NUMBER")),
+      );
+      const [sender] = process.env.SENDER_ID ? ids("SENDER_ID") : [];
+      const [app] = ids("FACTORY_APP_ID");
+      return { stage, item, sender, trust: { owners: ids("FACTORY_TRUSTED_IDS"), app } };
     }
     case "publish":
       return {
@@ -52,10 +71,18 @@ async function readSnapshot(stage: string | undefined): Promise<Snapshot> {
   }
 }
 
+/** Saves the checked text as files, the only form in which an agent step receives it. */
+function writeInput(input: Record<string, string>): void {
+  const folder = setting("INPUT_DIR");
+  mkdirSync(folder, { recursive: true });
+  for (const [name, text] of Object.entries(input)) writeFileSync(join(folder, name), text);
+}
+
 // The return type makes a kind that is missing here a type error.
 function carryOut(action: Action): Promise<Response> {
   switch (action.kind) {
     case "claim":
+      writeInput(action.input);
       return addLabel(claimLabel);
     case "release":
       return removeLabel(claimLabel);
@@ -69,6 +96,7 @@ function carryOut(action: Action): Promise<Response> {
 }
 
 const actions = decide(await readSnapshot(process.argv[2]));
+// As JSON on one line, so that no text of a ticket starts a line, where the runner would read it as a command.
 console.log(`Actions: ${JSON.stringify(actions)}`);
 
 // Reported before it is made: the workflow releases only a reported claim, and this step may die halfway.

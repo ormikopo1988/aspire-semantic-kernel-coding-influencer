@@ -84,7 +84,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Orchestrator | GitHub Actions (seen) | Triggers come by event, one workflow per task, plus one daily clock for the sweep (decided). Adding a label starts a run (read). |
 | Runner | GitHub-hosted `ubuntu-latest` (decided) | Every task uses the standard size (decided). A job may last 6 hours, and the Free plan runs 20 jobs at once (read). Agent jobs stop at 45 minutes and other jobs at 10, until measured (decided). One implement run at a time, one review per PR (decided). |
 | Observability platform | None (decided) | Actions run pages and a cleaned agent transcript, kept as an artifact, show each run (decided). Artifacts are kept 90 days by default (read). |
-| Agent harness | Claude Code CLI, print mode (decided) | Pinned in `factory/package.json`, starting from 2.1.347 (decided). `--json-schema` with `--output-format json` returns the answer in a `structured_output` field, which is missing when the run ends without a valid answer (read). `--bare` skips the repository's own `CLAUDE.md`, hooks and skills, so only the factory's prompt steers a run (read). |
+| Agent harness | Claude Code CLI, print mode (decided) | Pinned in `factory/package.json`, starting from 2.1.347 (decided). `--json-schema` returns the answer in a `structured_output` field, which is missing when the run ends without a valid answer (seen). The step uses `--output-format stream-json`, because that output is also the transcript (decided). `--bare` skips the repository's own `CLAUDE.md`, hooks and skills (read), but still reads its settings files, so the step also passes `--setting-sources ""` (seen). |
 | Model credential | Anthropic API key in its own workspace (decided) | The key is the repository secret `FACTORY_ANTHROPIC_API_KEY`, and the owner pays (decided). The workspace limit is 50 USD a month (decided). A workspace can have a monthly spend limit (read). |
 | Identity for writes | A GitHub App the owner creates, installed on this repository only (decided) | It may read and write Issues, Pull requests, Contents and Actions (decided). It never gets Administration or Workflows, and never approves or merges (decided). |
 
@@ -102,7 +102,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 - Several rulesets on one branch add up, and the strictest version of a rule wins. A bypass can be limited to pull requests. (read)
 - Plan: GitHub Free is assumed, since the API did not return the plan name. (read)
 
-**Spend limits per run (decided, defaults to correct after the first measurements).** The harness stops a run at: explore 1 USD, review 2 USD, implement 5 USD, decompose 2 USD, retro 1 USD. The documentation says spend can pass such a limit slightly (read). The model is a setting per task. It starts as `claude-sonnet-5-5` everywhere and is raised for a task whose results need rewriting.
+**Spend limits per run (decided, defaults to correct after the first measurements).** The harness stops a run at: explore 1 USD, review 2 USD, implement 5 USD, decompose 2 USD, retro 1 USD. Spend can pass such a limit by one response (seen), which the step caps at 32,000 output tokens (decided). The tracer's limit is 0.25 USD (decided). The model is a setting per task. It starts as `claude-sonnet-5-5` everywhere and is raised for a task whose results need rewriting.
 
 ## 4. Brakes
 
@@ -186,7 +186,7 @@ Every task that runs an agent is three jobs on three separate runners (decided):
 2. **agent** holds the model key and no App token. It hands over only a structured answer and its commits as a git bundle.
 3. **publish** holds the App token and no agent. It checks and carries out the result, and always releases the claim.
 
-Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the comment says which label to put back), `needs-a-human` (the factory has stopped trying).
+Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the comment says which label to put back), `needs-a-human` (the factory has refused the item or stopped trying; the owner's next trigger clears it).
 
 ### Review (first)
 
@@ -273,7 +273,7 @@ First tickets, in order: tests for `github-plugin`; the ESLint move to `eslint.c
 The factory's decisions are tested in one place: a snapshot goes in, a list of actions comes out. The code is TypeScript in `factory/`, with its own `package.json` (decided).
 
 - **Snapshot**: the event's name and sender id; the item's number, kind, author id, labels, body and title; who last added the trigger label and when; who edited the text and when; comments with author id and marker; for PRs, the head and base commits, branch repository, changed paths per commit and draft state; other items that hold a claim; the zones file; the try count and chain count.
-- **Actions**: `claim`, `release`, `addLabel`, `removeLabel`, `comment`, `review` (comment only), `push`, `openDraftPr`, `markReady`, `createIssue`, `closeDuplicate`, `startWorkflow`, `refuse`. Nothing else, and in particular no approve and no merge.
+- **Actions**: `claim`, `release`, `addLabel`, `removeLabel`, `comment`, `review` (comment only), `push`, `openDraftPr`, `markReady`, `createIssue`, `closeDuplicate`, `startWorkflow`. A refusal is `removeLabel`, `addLabel` and `comment`. Nothing else, and in particular no approve and no merge.
 - **Test cases**, run with Vitest:
   - claims an owner-labelled ticket;
   - refuses a label from any id that is neither the owner nor the App on a permitted hand-off;
@@ -295,9 +295,9 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 ## 6. Trust
 
 1. **Who may start a run.** The owner, id 4105189, held in the repository variable `FACTORY_TRUSTED_IDS`. The App's bot id, held apart in `FACTORY_APP_ID` (the bot's user id, not the App ID), is accepted only for its own hand-offs: `agent:review` on a PR it opened, `agent:implement` on a child of an approved spec or on a ticket once explore's second stage is on, and starting the next queued run. Ids are compared, never names.
-2. **Which record says who applied the trigger.** The event's sender, checked against the latest label event in the item's timeline. A run started by another run, or by the sweep, has no such sender, so it uses the timeline alone. For retro, the record is who merged the PR.
+2. **Which record says who applied the trigger.** The event's sender, checked against the latest label event in the item's timeline: both must be permitted. A run started by another run, or by the sweep, has no such sender, so it uses the timeline alone. For retro, the record is who merged the PR.
 3. **Whose text reaches the agent.** Ticket and PR text only when the owner or the App wrote it; comments only from the same two, without the factory's own status comments. It arrives as input files, never inside a shell command or the workflow's own expressions.
-4. **Text edited by an outsider after the trigger.** The run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
+4. **Text edited by an outsider.** If an outsider ever edited the body, the title or a trusted comment, before or after the trigger, the run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
 5. **Who writes, and what stops it approving or merging.** The App. Its code can only post a comment-type review and has no merge action. The rulesets below require the owner's approval.
 6. **Where the credentials live.** The App token exists only in the claim and publish jobs, on single steps. The model key exists only in the agent job. The agent step's environment is an allowlist: the model key, `HOME`, `PATH` and the toolchain's variables. Checkouts keep no credentials.
 7. **Agent-written files that token steps read.** The structured answer, the git bundle, the screenshots and the cleaned transcript, all as data. The item number, base commit, branch name and author come from the orchestrator or the API, never from the agent. Text posted under the App's name first loses HTML comments, closing keywords and mentions.
@@ -305,7 +305,7 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
    - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
    - deployment: `infra/`, `azure.yaml`, `src/ChatApp.AppHost/`, except `src/ChatApp.AppHost/ChatApp.AppHost.csproj`, which upgrades need;
    - `CLAUDE.md` and `docs/standards.md`, open to retro only.
-9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. No Azure access and no Azure credential, ever.
+9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. The sandbox covers shell commands only, not the harness's own file tools, so the agent gets no tool but Bash. No Azure access and no Azure credential, ever.
 10. **Who may start the orchestrator.** Only the owner may start a workflow by hand. The App may start the queue.
 11. **What watches the orchestration.** A daily sweep. It finds claims whose run has ended, waiting tickets nobody started, and failed runs, and reports them on one alarm ticket. If GitHub switches the sweep's schedule off, GitHub's own mail is the notice.
 12. **Public repository and forks.** A fork PR gets the PR check, without secrets, and no factory run. An outsider's ticket waits until the owner writes their own ticket for it. If outsiders begin to contribute, the recorded next step is that the owner's label approves an outsider's text as it stands at that moment.
@@ -321,7 +321,7 @@ The owner uses the bypass on their own PRs, and on a factory PR where they pushe
 
 **Known limits**
 
-- The model key sits in the environment of an agent that runs code, so a malicious package could read it. The network allowlist, the separate workspace and its 50 USD limit bound the loss.
+- The model key sits in the environment of the harness, which hides it from the commands it runs. Its sandbox is not a full security boundary (read), so a malicious package might still reach the key. The network allowlist, the separate workspace and its 50 USD limit bound the loss.
 - Transcript cleaning removes known secret patterns, not every possible secret. The jobs hold no other valuable secret beside the agent.
 - Whoever controls the owner's GitHub account controls the factory.
 - The zones script judges paths, not meaning.
