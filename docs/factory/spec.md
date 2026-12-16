@@ -186,7 +186,7 @@ Every task that runs an agent is three jobs on three separate runners (decided):
 2. **agent** holds the model key and no App token. It hands over only a structured answer and its commits as a git bundle.
 3. **publish** holds the App token and no agent. It checks and carries out the result, and always releases the claim.
 
-Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the comment says which label to put back), `needs-a-human` (the factory has stopped trying).
+Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the comment says which label to put back), `needs-a-human` (the factory has refused the item or stopped trying; the owner's next trigger clears it).
 
 ### Review (first)
 
@@ -273,7 +273,7 @@ First tickets, in order: tests for `github-plugin`; the ESLint move to `eslint.c
 The factory's decisions are tested in one place: a snapshot goes in, a list of actions comes out. The code is TypeScript in `factory/`, with its own `package.json` (decided).
 
 - **Snapshot**: the event's name and sender id; the item's number, kind, author id, labels, body and title; who last added the trigger label and when; who edited the text and when; comments with author id and marker; for PRs, the head and base commits, branch repository, changed paths per commit and draft state; other items that hold a claim; the zones file; the try count and chain count.
-- **Actions**: `claim`, `release`, `addLabel`, `removeLabel`, `comment`, `review` (comment only), `push`, `openDraftPr`, `markReady`, `createIssue`, `closeDuplicate`, `startWorkflow`, `refuse`. Nothing else, and in particular no approve and no merge.
+- **Actions**: `claim`, `release`, `addLabel`, `removeLabel`, `comment`, `review` (comment only), `push`, `openDraftPr`, `markReady`, `createIssue`, `closeDuplicate`, `startWorkflow`. A refusal is `removeLabel`, `addLabel` and `comment`. Nothing else, and in particular no approve and no merge.
 - **Test cases**, run with Vitest:
   - claims an owner-labelled ticket;
   - refuses a label from any id that is neither the owner nor the App on a permitted hand-off;
@@ -295,9 +295,9 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 ## 6. Trust
 
 1. **Who may start a run.** The owner, id 4105189, held in the repository variable `FACTORY_TRUSTED_IDS`. The App's bot id, held apart in `FACTORY_APP_ID` (the bot's user id, not the App ID), is accepted only for its own hand-offs: `agent:review` on a PR it opened, `agent:implement` on a child of an approved spec or on a ticket once explore's second stage is on, and starting the next queued run. Ids are compared, never names.
-2. **Which record says who applied the trigger.** The event's sender, checked against the latest label event in the item's timeline. A run started by another run, or by the sweep, has no such sender, so it uses the timeline alone. For retro, the record is who merged the PR.
+2. **Which record says who applied the trigger.** The event's sender, checked against the latest label event in the item's timeline: both must be permitted. A run started by another run, or by the sweep, has no such sender, so it uses the timeline alone. For retro, the record is who merged the PR.
 3. **Whose text reaches the agent.** Ticket and PR text only when the owner or the App wrote it; comments only from the same two, without the factory's own status comments. It arrives as input files, never inside a shell command or the workflow's own expressions.
-4. **Text edited by an outsider after the trigger.** The run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
+4. **Text edited by an outsider.** If an outsider ever edited the body, the title or a trusted comment, before or after the trigger, the run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
 5. **Who writes, and what stops it approving or merging.** The App. Its code can only post a comment-type review and has no merge action. The rulesets below require the owner's approval.
 6. **Where the credentials live.** The App token exists only in the claim and publish jobs, on single steps. The model key exists only in the agent job. The agent step's environment is an allowlist: the model key, `HOME`, `PATH` and the toolchain's variables. Checkouts keep no credentials.
 7. **Agent-written files that token steps read.** The structured answer, the git bundle, the screenshots and the cleaned transcript, all as data. The item number, base commit, branch name and author come from the orchestrator or the API, never from the agent. Text posted under the App's name first loses HTML comments, closing keywords and mentions.
