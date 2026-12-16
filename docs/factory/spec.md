@@ -72,7 +72,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 - This machine has the .NET 10 and 11 runtimes but not 9, so a `net9.0` test project will not run here unless it may roll forward to a newer runtime.
 - `esbuild` is the one package that asked to run an install script on Windows; the lock file lists `fsevents` (macOS only) as a second.
 - The local commit ec67a58 and everything in `docs/factory/` and `.claude/` are not on GitHub. The slide deck is deleted in the working tree, and that deletion is not committed.
-- `main` has no ruleset or branch protection. Actions is on, its default token is read-only, and it may not approve PRs.
+- `main` had no ruleset or branch protection; both rulesets were added on 2026-12-16. Actions is on, its default token is read-only, and it may not approve PRs.
 
 ## 3. Slots
 
@@ -135,7 +135,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Install-script allowlist | None; npm only warns | Missing | not timed / U 90 s | npm's `allowScripts` list (read), holding `esbuild` with its reason | Planted: an unlisted package with an install script |
 | Secrets kept out | GitHub scanning and push protection are on; gitleaks runs in the PR check | Partial (capability) | 1.4 s in the scan / P 10 min | gitleaks in the PR check, with a `.gitleaksignore` entry for the placeholder key | Planted: a made-up key on a test branch. Use a format push protection does not refuse |
 | Mutation on the diff | None | Missing | not timed; outside the umbrella | Left open on purpose until implement changes product code, then Stryker.NET and StrykerJS (read) as review comments. Until then, planted faults open each zone | Planted: an assertion removed from a test leaves a survivor |
-| PR check run | Runs on every PR to `main`; not required there until step 4 | Partial (capability) | 60 s cold on a hosted runner / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
+| PR check run | Runs on every PR to `main` and is required there. [A PR with a failing test was refused, even with admin rights](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/pull/50) | Exists | 60 s cold on a hosted runner / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
 | Ratchets | None | Missing | not timed / U 90 s | Lists under `ratchets/`: ESLint errors by file, vulnerable packages, complexity caps, projects without tests. The umbrella compares each with the merge base: a longer list fails, and so does an entry already fixed | Planted: one added entry, and one stale entry |
 
 **Agent environment**
@@ -294,7 +294,7 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 
 ## 6. Trust
 
-1. **Who may start a run.** The owner, id 4105189, held in the repository variable `FACTORY_TRUSTED_IDS`. The App's bot id, held apart in `FACTORY_APP_ID`, is accepted only for its own hand-offs: `agent:review` on a PR it opened, `agent:implement` on a child of an approved spec or on a ticket once explore's second stage is on, and starting the next queued run. Ids are compared, never names.
+1. **Who may start a run.** The owner, id 4105189, held in the repository variable `FACTORY_TRUSTED_IDS`. The App's bot id, held apart in `FACTORY_APP_ID` (the bot's user id, not the App ID), is accepted only for its own hand-offs: `agent:review` on a PR it opened, `agent:implement` on a child of an approved spec or on a ticket once explore's second stage is on, and starting the next queued run. Ids are compared, never names.
 2. **Which record says who applied the trigger.** The event's sender, checked against the latest label event in the item's timeline. A run started by another run, or by the sweep, has no such sender, so it uses the timeline alone. For retro, the record is who merged the PR.
 3. **Whose text reaches the agent.** Ticket and PR text only when the owner or the App wrote it; comments only from the same two, without the factory's own status comments. It arrives as input files, never inside a shell command or the workflow's own expressions.
 4. **Text edited by an outsider after the trigger.** The run refuses the item, removes the trigger and adds `needs-a-human`. An edit history too long to read whole is refused too.
@@ -338,7 +338,7 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 4. **Protect `main`.** Create rulesets A and B as in Trust. *Done when* a direct push is refused, a PR with a failing test cannot be merged even by the owner, and the owner can merge their own passing PR. (admin)
 5. **Standards and steering.** Write `docs/standards.md` with the eight rules in Brakes, and put the install, build and test commands, the closed paths and the documents to leave alone in `CLAUDE.md`. *Done when* a cold session names the first check to run.
 6. **File the known work.** One ticket for each of: tests for the five areas, the ESLint move, the README commands, the clean-up defect, the package warnings and the .NET upgrade. Each has a checkable *Done when*. Check the stop rule's first date. *Done when* every item is an open issue.
-7. **Platform set-up.** Write `factory/SETUP.md` and follow it: create the App with the four permissions and install it on this repository only; create the Anthropic workspace with its 50 USD limit and key; store both secrets and the two id variables; create the trigger labels `agent:review`, `agent:implement`, `agent:explore`, `agent:implement-spec` and the `area:*` labels. Leave "Allow GitHub Actions to create and approve pull requests" off. *Done when* the guide's last check mints an App token and lists its permissions. (admin)
+7. **Platform set-up.** Write `factory/SETUP.md` and follow it: create the App with the four permissions and install it on this repository only; create the Anthropic workspace with its 50 USD limit and key; store both secrets, the two id variables, and the App's client id in `FACTORY_APP_CLIENT_ID`, which minting a token needs; create the trigger labels `agent:review`, `agent:implement`, `agent:explore`, `agent:implement-spec` and the `area:*` labels. Leave "Allow GitHub Actions to create and approve pull requests" off. *Done when* the guide's last check mints an App token and lists its permissions. (admin)
 8. **Tracer.** Create `factory/` with its `package.json`, the seam and its first tests, and add those tests to the PR check. Build one workflow that claims, comments on and releases a test ticket the owner wrote, with no agent. *Done when* a label starts it, the App's comment appears, the claim is gone, and a label added with the App's token starts a second workflow.
 9. **Agent step.** Add the pinned harness, the environment allowlist, the network allowlist, the spend limit, the structured answer with at most two repair attempts, and the cleaned transcript as an artifact. *Done when* a run on the owner's test ticket returns a valid answer, a command to an unlisted host fails, a planted fake key is missing from the transcript, and the run's time and cost are recorded.
 10. **Trust.** Build the id checks, the text and edit checks, the fork refusal, the three-job split and the closed-path check. *Done when* every refusal in the seam's test cases passes.
@@ -362,9 +362,9 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 | Point | What settles it | Owner (a person, or a role) | Status |
 | --- | --- | --- | --- |
 | A label added with the App's token starts the next workflow, and one added with `GITHUB_TOKEN` does not | Step 8, the tracer | Repository owner | Open |
-| On a personal repository, the owner can be given a bypass limited to pull requests | Step 4 | Repository owner | Open |
-| Code-owner approval works in a ruleset here, and the App's approval does not satisfy it | Step 4 for the rule; step 12 with a PR the App opened | Repository owner | Open |
-| The PR check can be tied to GitHub Actions as its source | Step 4 | Repository owner | Open |
+| On a personal repository, the owner can be given a bypass limited to pull requests | Step 4 | Repository owner | Accepted 2026-12-16 for the admin role, which only the owner holds (seen). The owner's first merge with it proves it |
+| Code-owner approval works in a ruleset here, and the App's approval does not satisfy it | Step 4 for the rule; step 12 with a PR the App opened | Repository owner | Half settled 2026-12-16: the rule is active and a PR waits for the approval (seen). The App's approval is still open |
+| The PR check can be tied to GitHub Actions as its source | Step 4 | Repository owner | Settled 2026-12-16: the rule names app 15368, GitHub Actions (seen) |
 | The harness sandbox with a strict network allowlist works on a hosted runner, and `dotnet` and `npm` work inside it | Step 9. If not, block other hosts with firewall rules on the runner | Repository owner | Open |
 | The harness flags behave as documented together: `--bare`, `--json-schema`, `--max-budget-usd`, and resuming a run without tools | Step 9 | Repository owner | Open |
 | The Anthropic workspace limit stops runs at 50 USD | Read the Console after step 9. Do not spend to the limit to see it | Repository owner | Open |
