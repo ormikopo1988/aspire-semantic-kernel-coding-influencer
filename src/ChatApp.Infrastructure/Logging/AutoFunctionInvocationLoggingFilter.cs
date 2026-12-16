@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace ChatApp.Infrastructure.Logging
 {
-    public sealed class AutoFunctionInvocationLoggingFilter 
+    public sealed class AutoFunctionInvocationLoggingFilter
         : IAutoFunctionInvocationFilter
     {
         private readonly ILogger<AutoFunctionInvocationLoggingFilter> _logger;
@@ -19,7 +19,7 @@ namespace ChatApp.Infrastructure.Logging
         }
 
         public async Task OnAutoFunctionInvocationAsync(
-            AutoFunctionInvocationContext context, 
+            AutoFunctionInvocationContext context,
             Func<AutoFunctionInvocationContext, Task> next)
         {
             var functionCalls = FunctionCallContent

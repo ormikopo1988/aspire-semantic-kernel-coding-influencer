@@ -14,10 +14,10 @@ using Microsoft.Extensions.Logging;
 
 namespace ChatApp.Infrastructure.Plugins.GitHubPlugin
 {
-    internal class GitHubPlugin 
+    internal class GitHubPlugin
     {
         private readonly ILogger<GitHubPlugin> _logger;
-        
+
         public GitHubPlugin(ILogger<GitHubPlugin> logger)
         {
             _logger = logger;
@@ -46,7 +46,7 @@ namespace ChatApp.Infrastructure.Plugins.GitHubPlugin
                 var responseBody = await userDetailsResponse.Content.ReadFromJsonAsync<JsonObject>();
 
                 var message = responseBody!["message"]!.ToString();
-                
+
                 throw new HttpRequestException(message);
             }
 
@@ -92,10 +92,10 @@ namespace ChatApp.Infrastructure.Plugins.GitHubPlugin
     {
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
-        
+
         [JsonPropertyName("description")]
         public string Description { get; set; } = string.Empty;
-        
+
         [JsonPropertyName("stargazers_count")]
         public int StargazersCount { get; set; }
 
