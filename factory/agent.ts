@@ -36,6 +36,8 @@ const texts = inputNames.map((name) => `<${name}>\n${readFileSync(join(inputFold
 
 const maxAttempts = 3; // The first answer and two repairs.
 const checkout = setting("CHECKOUT");
+// For a PR: both come from the claim, and the checkout holds both commits.
+const pullRequest = process.env.HEAD_COMMIT ? { base: setting("BASE_COMMIT"), head: setting("HEAD_COMMIT") } : undefined;
 const folder = resolve(setting("AGENT_FOLDER"));
 const workspace = join(folder, "workspace");
 const home = join(folder, "home");
@@ -43,7 +45,7 @@ const home = join(folder, "home");
 // reads outside the sandbox.
 const caches = [".npm", ".nuget", ".dotnet", ".local/share"].map((name) => join(home, name));
 for (const path of caches) mkdirSync(path, { recursive: true });
-prepareWorkspace(checkout, workspace);
+prepareWorkspace(checkout, workspace, pullRequest);
 
 // Everything the harness gets. Nothing else of this step's environment is passed on.
 const environment: NodeJS.ProcessEnv = {
@@ -186,4 +188,6 @@ appendFileSync(setting("GITHUB_OUTPUT"), "cleaned=true\n");
 
 // Last, because it stops this step when the commits cannot be handed over, and the transcript is needed then.
 if (outcome === "valid")
-  console.log(`Commits: ${bundleCommits(workspace, checkout, join(results, "commits.bundle"), [modelKey])}`);
+  console.log(
+    `Commits: ${bundleCommits(workspace, checkout, join(results, "commits.bundle"), [modelKey], pullRequest?.head)}`,
+  );

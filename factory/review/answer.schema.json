@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": { "enum": ["pass", "findings"], "description": "pass exactly when the list of findings is empty" },
+    "summary": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "In at most four sentences: what the PR does, and what you think of it"
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": { "enum": ["standards", "spec"] },
+          "file": { "type": "string", "maxLength": 300, "description": "Its path from the root, as git diff names it" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in the PR's version of the file" },
+          "text": {
+            "type": "string",
+            "maxLength": 1500,
+            "description": "What is wrong, what happens because of it, and what would put it right"
+          }
+        },
+        "required": ["section", "file", "line", "text"],
+        "additionalProperties": false
+      }
+    },
+    "missingRules": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 500 } }
+  },
+  "required": ["verdict", "summary", "findings", "missingRules"],
+  "additionalProperties": false
+}

@@ -25,7 +25,12 @@ query ($owner: String!, $name: String!, $number: Int!, $editsAfter: String, $eve
     ... on Comment { ${written(", after: $editsAfter")} }
     ... on Labelable { labels(first: 100) { nodes { name } } }
     ... on Issue { ${conversation} }
-    ... on PullRequest { headRepository { id } ${conversation} }
+    ... on PullRequest {
+      id isDraft headRefOid headRepository { id }
+      baseRef { name target { oid } } baseRepository { defaultBranchRef { name } }
+      closingIssuesReferences(first: 100) { ${page} nodes { number repository { id } } }
+      ${conversation}
+    }
   } }
 }`;
 
@@ -41,17 +46,28 @@ type Written = {
 type TimelineEvent =
   | { __typename: "LabeledEvent"; label: { name: string }; actor: Account }
   | { __typename: "RenamedTitleEvent"; actor: Account };
+type Conversation = Written & {
+  title: string;
+  labels: { nodes: { name: string }[] };
+  timelineItems: Page<TimelineEvent>;
+  comments: Page<Written>;
+};
+type Reference = { number: number; repository: { id: string } };
+type PullRequestAnswer = Conversation & {
+  __typename: "PullRequest";
+  id: string;
+  isDraft: boolean;
+  headRefOid: string;
+  /** Null when the fork is gone. */
+  headRepository: { id: string } | null;
+  /** Null when the branch is gone. */
+  baseRef: { name: string; target: { oid: string } } | null;
+  baseRepository: { defaultBranchRef: { name: string } };
+  closingIssuesReferences: Page<Reference>;
+};
 type Answer = {
   id: string;
-  issueOrPullRequest: Written & {
-    __typename: "Issue" | "PullRequest";
-    title: string;
-    labels: { nodes: { name: string }[] };
-    /** Only on a PR, and null when the fork is gone. */
-    headRepository?: { id: string } | null;
-    timelineItems: Page<TimelineEvent>;
-    comments: Page<Written>;
-  };
+  issueOrPullRequest: (Conversation & { __typename: "Issue" }) | PullRequestAnswer;
 };
 
 const idOf = (account: Account): Id => account?.databaseId ?? null;
@@ -86,6 +102,24 @@ function history(text: Written, edits: List<{ editor: Account }>) {
     // An edited text without one edit is a contradiction, so something is missing.
     historyIsWhole: edits.isWhole && (text.lastEditedAt === null || edits.nodes.length > 0),
     body: text.body,
+  };
+}
+
+function readPullRequest(pr: PullRequestAnswer, repositoryId: string) {
+  const closes = new List<Reference>();
+  closes.add(pr.closingIssuesReferences);
+  return {
+    isFork: pr.headRepository?.id !== repositoryId,
+    isWhole: closes.isWhole,
+    facts: {
+      id: pr.id,
+      isDraft: pr.isDraft,
+      base: pr.baseRef?.target.oid ?? "",
+      head: pr.headRefOid,
+      toDefaultBranch: pr.baseRef?.name === pr.baseRepository.defaultBranchRef.name,
+      // The same number in another repository is another ticket.
+      tickets: closes.nodes.filter(({ repository }) => repository.id === repositoryId).map(({ number }) => number),
+    },
   };
 }
 
@@ -124,14 +158,16 @@ export async function readItem(graphqlUrl: string, token: string, repository: st
 
   const item = first.issueOrPullRequest;
   const { editors, historyIsWhole, ...text } = history(item, edits);
+  const pr = item.__typename === "PullRequest" ? readPullRequest(item, first.id) : undefined;
   const renames = events.nodes.filter((event) => event.__typename === "RenamedTitleEvent");
   const labelled = events.nodes.filter((event) => event.__typename === "LabeledEvent");
   return {
     ...text,
     title: item.title,
     editors: [...editors, ...renames.map((event) => idOf(event.actor))],
-    historyIsWhole: historyIsWhole && events.isWhole && comments.isWhole,
-    fromAnotherRepository: item.__typename === "PullRequest" && item.headRepository?.id !== first.id,
+    historyIsWhole: historyIsWhole && events.isWhole && comments.isWhole && (pr?.isWhole ?? true),
+    fromAnotherRepository: pr?.isFork ?? false,
+    pullRequest: pr?.facts,
     labels: item.labels.nodes.map((label) => label.name),
     labelled: labelled.map((event) => ({ label: event.label.name, by: idOf(event.actor) })),
     comments: comments.nodes.map((comment) => {

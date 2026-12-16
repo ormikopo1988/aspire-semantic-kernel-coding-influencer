@@ -1,6 +1,6 @@
 // The seam after the agent: what happens to its answer and its commits, and to the claim.
 import { expect, test } from "vitest";
-import type { Commit } from "./commits.ts";
+import { type Commit, refuseCommits, type Handover } from "./commits.ts";
 import { type Action, decide, type Snapshot } from "./decide.ts";
 
 const start = "a".repeat(40);
@@ -13,7 +13,7 @@ const commit = (number: number, ...paths: string[]): Commit => ({
   changes: paths.map((path) => ({ path, mode: "100644" })),
 });
 
-type Publish = Extract<Snapshot, { stage: "publish" }>;
+type Publish = Extract<Snapshot, Handover>;
 
 /** The decision after a run that ended well, except for what a test changes. */
 function publish(changes: Partial<Publish> = {}): Action[] {
@@ -157,10 +157,13 @@ test("closes the frontend's lint settings once they are merged", () => {
 
 test("opens the steering and standards files to retro, and to no other task", () => {
   const tasks = ["tracer", "review", "implement", "retro"] as const;
-  for (const path of ["CLAUDE.md", "docs/standards.md"])
-    expect(tasks.filter((task) => accepts([commit(1, path)], { task }))).toEqual(["retro"]);
+  const opensTo = (path: string) => {
+    const handover = { start, commits: [commit(1, path)], lintSettingsAreMerged: false };
+    return tasks.filter((task) => !refuseCommits(handover, task));
+  };
+  for (const path of ["CLAUDE.md", "docs/standards.md"]) expect(opensTo(path)).toEqual(["retro"]);
   for (const path of ["factory/decide.ts", "src/CLAUDE.md", "src/docs/CLAUDE.md/a"])
-    expect(accepts([commit(1, path)], { task: "retro" })).toBe(false);
+    expect(opensTo(path)).toEqual([]);
 });
 
 test.for(["Factory/decide.ts", ".GITHUB/workflows/a.yml", "claude.md", "src/chatapp.apphost/ChatApp.AppHost.csproj"])(

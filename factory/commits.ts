@@ -10,8 +10,7 @@ export type Commit = {
 };
 
 /** The tasks whose agents hand over commits. */
-export const tasks = ["tracer", "review", "implement", "retro"] as const;
-export type Task = (typeof tasks)[number];
+export type Task = "tracer" | "review" | "implement" | "retro";
 
 /** An agent's commits, oldest first, or the fact that its bundle could not be read. */
 export type Handover = {

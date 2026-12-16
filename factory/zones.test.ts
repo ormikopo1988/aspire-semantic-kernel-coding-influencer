@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import type { Commit } from "./commits.ts";
+import type { Commit, Handover } from "./commits.ts";
 import { type Action, decide, type Snapshot } from "./decide.ts";
 
 const start = "a".repeat(40);
@@ -34,7 +34,7 @@ function zones(...open: string[]) {
   };
 }
 
-type Publish = Extract<Snapshot, { stage: "publish" }>;
+type Publish = Extract<Snapshot, Handover>;
 
 /** The decision after an implement run with a commit for each of these paths, for a ticket with these labels. */
 function implement(paths: string[], labels: string[] = [], changes: Partial<Publish> = {}): Action[] {
