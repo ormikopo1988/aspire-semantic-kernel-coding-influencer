@@ -43,7 +43,6 @@ In a fresh checkout, run `npm ci --prefix src/ChatApp.Client` before any fronten
 
 A change is done when its checks pass, apart from these known failures. Each lasts until its ticket closes (`gh issue view <n>`):
 
-- Both format checks fail on files you did not touch: ticket #7. Until then, add no new errors to the files you change.
 - `npm run lint` stops at `Invalid option '--ext'`, before it reads any code: ticket #22. Until then there is no working lint.
 - The solution build warns NU1902, NU1903 and NU1904 about vulnerable packages: ticket #32. Any other warning is yours.
 
