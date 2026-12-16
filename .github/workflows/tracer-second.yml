@@ -1,0 +1,29 @@
+name: Tracer, second workflow
+
+# Proves that a label added with the App's token starts a workflow. The label is the claim, which every run adds anyway.
+# Delete this file once docs/factory/spec.md, section 8, records the result.
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  second:
+    name: Started by the App's label
+    if: github.event.label.name == 'agent:in-progress'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Fails when a person added the label, because such a run proves nothing.
+      - name: Check that the App added the label
+        env:
+          SENDER_ID: ${{ github.event.sender.id }}
+          APP_BOT_ID: ${{ vars.FACTORY_APP_ID }}
+        run: |
+          echo "Label added by account $SENDER_ID; the App's bot is $APP_BOT_ID."
+          test "$SENDER_ID" = "$APP_BOT_ID"

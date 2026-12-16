@@ -1,0 +1,68 @@
+name: Tracer
+
+# The thinnest run of the factory, with no agent: claim a ticket, comment and release it. Spec: docs/factory/spec.md, step 8.
+# GitHub starts this workflow only from the version on the default branch.
+on:
+  issues:
+    types: [labeled]
+
+# Only for the checkout. Every write uses the App's token.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tracer:
+    name: Tracer
+    # Every label on any ticket starts this workflow, so the filter sits here.
+    if: github.event.label.name == 'agent:tracer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # On the job and not the workflow, so that runs for other labels never enter the queue.
+    concurrency:
+      group: tracer-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      # Everything the release needs is set up before the claim, so a failed set-up leaves nothing to release.
+      - name: Check out the factory
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Mint the App's token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-issues: write
+
+      - name: Claim the ticket
+        id: claim
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: node factory/run.ts claim
+
+      # Stands where a task's work will be, and proves that a crash between claim and release still releases.
+      # The label counts only when it is on the ticket before the trigger is added.
+      - name: Fail on purpose
+        if: steps.claim.outputs.claimed == 'true' && contains(github.event.issue.labels.*.name, 'tracer:fail')
+        run: exit 1
+
+      # always(): also after a failed or cancelled step. Only a claim this run made, never another run's.
+      - name: Release the ticket
+        if: always() && steps.claim.outputs.claimed == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          JOB_STATUS: ${{ job.status }}
+        run: node factory/run.ts publish
