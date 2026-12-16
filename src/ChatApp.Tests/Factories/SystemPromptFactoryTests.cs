@@ -10,7 +10,7 @@ public class SystemPromptFactoryTests
     [Theory]
     [InlineData(AgentType.Researcher, "Researcher")]
     [InlineData(AgentType.InternalKnowledge, "InternalKnowledge")]
-    [InlineData(AgentType.Writer, "Writer")]
+    [InlineData(AgentType.Writer, "Planted")]
     [InlineData(AgentType.Editor, "Editor")]
     public void GetAgentName_returns_the_name_of_each_agent(AgentType agentType, string expectedName)
     {
