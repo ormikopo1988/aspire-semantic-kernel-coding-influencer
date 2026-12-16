@@ -73,7 +73,7 @@ namespace ChatApp.Infrastructure.Plugins.GitHubPlugin
 
             gitHubUserDetails!.Repos = userRepos!
                 .OrderByDescending(ur => ur.StargazersCount)
-                .Take(userRepos!.Count > 0 && userRepos.Count < 3 ? userRepos.Count : 3)
+                .Take(3)
                 .ToList();
 
             return gitHubUserDetails;
