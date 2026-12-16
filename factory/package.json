@@ -6,6 +6,8 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "check": "node check.ts",
+    "prepare": "node install-hook.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },

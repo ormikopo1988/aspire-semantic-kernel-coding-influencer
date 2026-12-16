@@ -60,33 +60,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install the factory's packages
-        working-directory: factory
-        run: npm ci
-
-      - name: Type-check the factory
-        working-directory: factory
-        run: npm run typecheck
-
-      - name: Run the factory's tests
-        working-directory: factory
-        run: npm test
-
       - name: Set up the .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
+      - name: Install the factory's packages
+        run: npm ci --prefix factory
+
       - name: Install the frontend packages
-        working-directory: src/ChatApp.Client
-        run: npm ci
+        run: npm ci --prefix src/ChatApp.Client
 
-      - name: Build the frontend
-        working-directory: src/ChatApp.Client
-        run: npm run build
-
-      - name: Build the solution
-        run: dotnet build src/ChatApp.sln
-
-      - name: Run the .NET tests
-        run: dotnet test src/ChatApp.sln --no-build
+      # The same command as on a developer's machine. The checks are listed in factory/check.ts.
+      - name: Run every check
+        run: npm run check --prefix factory

@@ -107,6 +107,8 @@ jobs:
 
       # The harness builds its sandbox with these two programs. Ubuntu lets bubblewrap do so only with this profile:
       # https://code.claude.com/docs/en/sandbox-troubleshooting
+      # Ubuntu 26.04 ships a profile of its own for bubblewrap. It wins over this one, and stops the harness from making
+      # the second namespace that every command runs in.
       - name: Set up the sandbox
         run: |
           sudo apt-get update -qq
@@ -120,8 +122,15 @@ jobs:
             include if exists <local/bwrap>
           }
           PROFILE
+          shipped=/etc/apparmor.d/bwrap-userns-restrict
+          if [ -e "$shipped" ]; then
+            sudo mkdir -p /etc/apparmor.d/disable
+            sudo ln -sf "$shipped" /etc/apparmor.d/disable/
+            sudo apparmor_parser --remove "$shipped"
+          fi
           sudo systemctl reload apparmor
-          bwrap --unshare-all --ro-bind / / true
+          # Both namespaces, so that a sandbox that cannot work stops the run here, before it costs anything.
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev unshare --user --map-root-user true
 
       - name: Fetch the checked text
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
