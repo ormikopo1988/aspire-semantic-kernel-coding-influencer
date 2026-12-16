@@ -281,3 +281,27 @@ test("commits with the model key in them fail the step, and only the cleaned fil
   expect(log).not.toContain(modelKey);
   expect(Object.keys(results).sort()).toEqual(["answer.json", "run.json", "transcript.jsonl"]);
 });
+
+test("for a PR the agent works on its newest commit, beside a branch at the base, and hands over only its own commits", async () => {
+  const checkout = join(folder, "checkout");
+  const author = ["-c", "user.name=Someone", "-c", "user.email=someone@example.test"];
+  const base = git(checkout, "rev-parse", "HEAD").trim();
+  git(checkout, "switch", "--quiet", "--create", "a-pr");
+  git(checkout, ...author, "commit", "--quiet", "--allow-empty", "--message", "The PR's commit");
+  const head = git(checkout, "rev-parse", "HEAD").trim();
+  // As on the runner: main is checked out, and the PR is only known by its commit.
+  git(checkout, "switch", "--quiet", "--detach", base);
+  git(checkout, "branch", "--quiet", "-D", "a-pr");
+
+  const commands = [["tag", "seen-base", "base"], ["tag", "seen-head"], commit("A fix")];
+  const { exitCode, log } = await run([{ ...valid(), commands }], { BASE_COMMIT: base, HEAD_COMMIT: head });
+  expect(exitCode).toBe(0);
+  expect(log).toContain("Commits: 1");
+  const workspace = join(folder, "agent", "workspace");
+  expect(git(workspace, "rev-parse", "seen-base", "seen-head").trim().split("\n")).toEqual([base, head]);
+});
+
+test("a PR whose commit is gone stops the step before the harness starts", async () => {
+  const base = git(join(folder, "checkout"), "rev-parse", "HEAD").trim();
+  await expect(run([valid()], { BASE_COMMIT: base, HEAD_COMMIT: "c".repeat(40) })).rejects.toThrow("calls.json");
+});

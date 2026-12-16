@@ -19,7 +19,7 @@ function claim(changes: Partial<Item> = {}, sender?: number): Action[] {
     comments: [],
     ...changes,
   };
-  return decide({ stage: "claim", item, sender, trust: { owners: [owner], app } });
+  return decide({ stage: "claim", task: "tracer", item, sender, trust: { owners: [owner], app } });
 }
 
 /** What every refusal does, whatever its reason. */
