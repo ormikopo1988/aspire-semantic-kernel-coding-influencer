@@ -72,8 +72,8 @@ namespace ChatApp.Infrastructure.Plugins.GitHubPlugin
                 .ReadFromJsonAsync<List<GitHubRepoDetails>>()!;
 
             gitHubUserDetails!.Repos = userRepos!
+                .Take(3)
                 .OrderByDescending(ur => ur.StargazersCount)
-                .Take(userRepos!.Count > 0 && userRepos.Count < 3 ? userRepos.Count : 3)
                 .ToList();
 
             return gitHubUserDetails;
