@@ -29,7 +29,7 @@ A failure comes with its fix. The PR check runs the same command.
 A change is done when every check passes. Two faults are known, and each lasts until its ticket closes (`gh issue view <n>`):
 
 - `npm run lint` stops at `Invalid option '--ext'`, before it reads any code: ticket #22. Until then there is no working lint.
-- The solution build warns NU1902, NU1903 and NU1904 about vulnerable packages: ticket #32. Any other warning is yours. The checks print errors only, so after changing C# look for warnings with `dotnet build src/ChatApp.sln --no-incremental`.
+- `dotnet build` warns NU1902, NU1903 and NU1904 about vulnerable packages: ticket #32. They are listed in `ratchets/vulnerable-packages.txt`, which may only get shorter. Every other .NET warning fails the build.
 
 **The running app needs Azure.** `dotnet run` in `src/ChatApp.AppHost` creates Azure resources, so leave starting it to the owner. Prove behaviour with tests, and report any Azure behaviour as unchecked.
 
