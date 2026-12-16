@@ -112,7 +112,7 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | --- | --- | --- |
 | Hook, every commit | 10 s | An agent commits many times a run. The frontend checks take about 2 s on Linux. `dotnet format` over the whole solution takes 5 to 9 s, so the hook passes it only the staged files |
 | Umbrella, before a push | 90 s warm; quick tier 30 s | Today's checks add up to about 17 s warm on either system. The rest is room for tests |
-| PR check | 10 minutes cold | Today's checks add up to about 4 minutes cold in the container, 189 s of it package restore. Hosted runners are slower. A package cache is the first remedy |
+| PR check | 10 minutes cold | Today's checks add up to about 4 minutes cold in the container, 189 s of it package restore. A hosted run took 60 s (seen). A package cache is the first remedy |
 
 **Automated checks.** Times are warm, Windows / Linux, against the hook (H), umbrella (U) or PR check (P) budget.
 
@@ -121,28 +121,28 @@ Windows 11, 16 logical processors, .NET SDK 11.0.100, Node 24.23.0, 2026-12-15, 
 | Umbrella command | None | Missing | about 17 s for today's checks / U 90 s | `factory/check.ts`, run as `npm run check --prefix factory`: takes ids, lists them, has a quick tier, runs past a failure, prints only failures, each with how to fix it | Planted: two failing checks in one run; both are reported with a fix |
 | Pre-commit hook | None | Missing | about 2 s plus format on staged files / H 10 s | `factory/hooks/pre-commit`, switched on by `npm ci --prefix factory`, which sets `core.hooksPath`; runs the format, lint, type and file-size checks in parallel | Planted: a badly formatted staged file is refused. A run finds the hook through `git rev-parse --git-path hooks` |
 | Build and types, warnings as errors | Builds with 3 package warnings | Partial (capability) | 6 s / 5 s; U 90 s | `TreatWarningsAsErrors` in a new `src/Directory.Build.props`, with NU1902, NU1903 and NU1904 left as warnings and watched by the vulnerable-packages ratchet; TypeScript through `tsc -b` | Planted: an unused variable in C#, a type error in TypeScript |
-| Format | 73 C# errors, 5 frontend files | Partial (capability) | 6 s / 10 s; U 90 s | `dotnet format` and Prettier in check mode, after one whitespace-only PR by the owner | Planted: one wrongly indented line in each language |
+| Format | Clean in both languages; nothing checks | Partial (capability) | 6 s / 10 s; U 90 s | `dotnet format` and Prettier in check mode, after one whitespace-only PR by the owner | Planted: one wrongly indented line in each language |
 | Lint with custom rules | Set-up broken; 4 errors behind it | Partial (capability) | 1.5 s / 0.6 s; U 90 s | `src/ChatApp.Client/eslint.config.js`; for C#, the analyzers in the SDK (read) | Planted: a `debugger` statement |
 | Complexity caps | None | Missing | not timed / U 90 s | ESLint `max-lines-per-function`, `max-depth`, `complexity`; SonarAnalyzer for C# (read). Files over a cap go on a ratchet | Planted: a function over the cap |
-| Focused and skipped tests | No tests | Missing | not timed / U 90 s | A source-text rule in the umbrella for `.only`, `.skip` and `Skip =`, with a list of reasoned exceptions | Planted: one skipped test in each language |
+| Focused and skipped tests | .NET tests exist; nothing checks for skipped ones | Missing | not timed / U 90 s | A source-text rule in the umbrella for `.only`, `.skip` and `Skip =`, with a list of reasoned exceptions | Planted: one skipped test in each language |
 | Import boundaries | The compiler refuses project cycles; no rule for direction | Partial (capability) | part of the build / U 90 s | ArchUnitNET in the test project (read): `Contracts` refers to no other project, and only `AppHost` refers to the web projects | Planted: a reference from `Contracts` to `Infrastructure` |
-| Every unit has tests | No tests | Missing | not timed / U 90 s | An umbrella script with a ratchet of the projects that have none | Planted: a new project with no test |
+| Every unit has tests | One test project, covering parts of `Contracts` and `Infrastructure` | Missing | not timed / U 90 s | An umbrella script with a ratchet of the projects that have none | Planted: a new project with no test |
 | Real infrastructure per test | Azure cannot be had per test | Missing | not timed / U 90 s | A recorded departure: fake clients in C#, a fake HTTP handler for the GitHub API, and a fake `/api/chat` server for the UI. The owner checks real Azure by hand | Planted: a test that calls the real GitHub API fails, since the test's network handler refuses unknown hosts |
-| Tree clean after tests | Dirty on Linux after a build | Partial (capability) | under 1 s; U 90 s | A `.gitignore` entry for the stray folder, then `git status --porcelain` at the end of the umbrella | Planted: a test that writes into the work tree |
+| Tree clean after tests | Clean on both systems after build and test; nothing checks | Partial (capability) | under 1 s; U 90 s | A `.gitignore` entry for the stray folder, then `git status --porcelain` at the end of the umbrella | Planted: a test that writes into the work tree |
 | File-size limit | No source file is over it, but nothing checks | Missing | not timed / H 10 s | An umbrella script, 5,000 tokens (bytes / 4); exempt: lock files, images, `wwwroot/lib` | Planted: a 30 kB source file |
 | Model and migrations agree | No database | Not applicable: no migrations | not applicable | none | not applicable |
-| Pinned tools | npm is locked; the .NET SDK floats | Partial (capability) | not timed / U 90 s | `global.json` (SDK 10.0, latest feature band); `factory/package-lock.json` for the harness | Planted: a build with only another major SDK is refused |
+| Pinned tools | npm is locked; `global.json` pins the .NET SDK | Partial (capability) | not timed / U 90 s | `global.json` (SDK 10.0, latest feature band); `factory/package-lock.json` for the harness | Planted: a build with only another major SDK is refused |
 | Install-script allowlist | None; npm only warns | Missing | not timed / U 90 s | npm's `allowScripts` list (read), holding `esbuild` with its reason | Planted: an unlisted package with an install script |
-| Secrets kept out | GitHub scanning and push protection are on | Partial (capability) | 1.4 s in the scan / P 10 min | gitleaks in the PR check, with a `.gitleaksignore` entry for the placeholder key | Planted: a made-up key on a test branch. Use a format push protection does not refuse |
+| Secrets kept out | GitHub scanning and push protection are on; gitleaks runs in the PR check | Partial (capability) | 1.4 s in the scan / P 10 min | gitleaks in the PR check, with a `.gitleaksignore` entry for the placeholder key | Planted: a made-up key on a test branch. Use a format push protection does not refuse |
 | Mutation on the diff | None | Missing | not timed; outside the umbrella | Left open on purpose until implement changes product code, then Stryker.NET and StrykerJS (read) as review comments. Until then, planted faults open each zone | Planted: an assertion removed from a test leaves a survivor |
-| PR check run | None | Missing | about 4 min cold in the container / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
+| PR check run | Runs on every PR to `main`; not required there until step 4 | Partial (capability) | 60 s cold on a hosted runner / P 10 min | `.github/workflows/pr-check.yml`, required on `main` with no path filter | Planted: a PR with a failing test cannot be merged |
 | Ratchets | None | Missing | not timed / U 90 s | Lists under `ratchets/`: ESLint errors by file, vulnerable packages, complexity caps, projects without tests. The umbrella compares each with the merge base: a longer list fails, and so does an entry already fixed | Planted: one added entry, and one stale entry |
 
 **Agent environment**
 
 | Concept | Here today | Grade | Time / budget | Carrier | Proof |
 | --- | --- | --- | --- | --- | --- |
-| Steering file | `CLAUDE.md`, 13 lines, names no checks | Partial (capability) | not timed | `CLAUDE.md`, up to about 100 lines: checks in order with durations, closed paths, documents to leave alone, symptoms such as "the app needs Azure" | A cold session names the first check to run |
+| Steering file | `CLAUDE.md` names the checks, closed paths and documents to leave alone | Partial (capability) | not timed | `CLAUDE.md`, up to about 100 lines: checks in order with durations, closed paths, documents to leave alone, symptoms such as "the app needs Azure" | A cold session names the first check to run |
 | Skills | Two, unpinned and not committed | Partial (capability) | not timed | `.claude/skills/` with a hash list checked by the umbrella | Planted: an edited skill with its hash unchanged |
 | Glossary and decision records | Neither exists; `docs/agents/domain.md` says where they go | Missing | not timed | `GLOSSARY.md` and `docs/adr/`, written when a term or decision is settled; the first record is this factory | A term used in a ticket has an entry |
 | Tracker document | `docs/agents/issue-tracker.md` and `docs/agents/triage-labels.md` | Partial (unproven) | not timed | The same files, plus the `agent:*` labels | An agent files and labels a test ticket using only these files |
@@ -369,7 +369,7 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 | The harness flags behave as documented together: `--bare`, `--json-schema`, `--max-budget-usd`, and resuming a run without tools | Step 9 | Repository owner | Open |
 | The Anthropic workspace limit stops runs at 50 USD | Read the Console after step 9. Do not spend to the limit to see it | Repository owner | Open |
 | Cost and duration per run; whether `claude-sonnet-5-5` is enough for implement | Steps 9, 11 and 14, then the first 5 PRs | Repository owner | Open |
-| The PR check stays under 10 minutes on a hosted runner | Step 3 | Repository owner | Open |
+| The PR check stays under 10 minutes on a hosted runner | Step 3 | Repository owner | Settled 2026-12-16: [60 s with empty package caches](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/actions/runs/49778359752) (seen) |
 | Azure's `AgentsClient` and the agents built on it can be faked in a test | The first `writer-session` test ticket. If not, fake the HTTP layer beneath them | Repository owner | Open |
 | Which .NET version to move to. Recommended: .NET 10, the long-term support release (read) | The owner decides when writing the upgrade spec in step 20 | Repository owner | Not decided |
 | Newer Aspire, Semantic Kernel and agent packages keep the interfaces this code uses; several are previews | The upgrade spec's first ticket | Repository owner | Open |

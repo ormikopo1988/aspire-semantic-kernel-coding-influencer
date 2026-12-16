@@ -1,0 +1,80 @@
+name: PR check
+
+# No path filter: the ruleset on main (spec step 4) requires this check, and a required check that never starts blocks the PR.
+# Never pull_request_target: this job runs code from the PR, so it must not see secrets or a write token.
+on:
+  pull_request:
+    branches: [main]
+    # The defaults plus edited: pointing an existing PR at main must start the check too.
+    # It stays unfiltered, so title edits also run it: a skipped job would count as a pass.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A new push makes the running check of the same PR pointless.
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pr-check:
+    # The ruleset on main requires the check by this name. Renaming it blocks every PR.
+    name: PR check
+    runs-on: ubuntu-latest
+    # The budget in docs/factory/spec.md, section 4.
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # First, so it runs before any code from the PR does.
+      - name: Scan the history for secrets
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tools="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$tools/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $tools/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$tools/gitleaks.tar.gz" -C "$tools" gitleaks
+          # HEAD and not --all: checkout fetches every branch, and a key on another branch must not fail this PR.
+          # First-parent diffs also show what a merge commit adds by itself, which git log leaves out by default.
+          range=(--full-history --diff-merges=first-parent HEAD)
+          # gitleaks passes when git cannot read the history, so prove first that the history is whole and readable.
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git log -p "${range[@]}" > /dev/null
+          # Inline gitleaks:allow comments do not count: .gitleaksignore is the only list of exceptions.
+          "$tools/gitleaks" git --verbose --redact --no-banner --ignore-gitleaks-allow --log-opts="${range[*]}" .
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Set up the .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install the frontend packages
+        working-directory: src/ChatApp.Client
+        run: npm ci
+
+      - name: Build the frontend
+        working-directory: src/ChatApp.Client
+        run: npm run build
+
+      - name: Build the solution
+        run: dotnet build src/ChatApp.sln
+
+      - name: Run the .NET tests
+        run: dotnet test src/ChatApp.sln --no-build

@@ -1,0 +1,5 @@
+# Secrets the PR check may find without failing. Each entry needs its reason.
+# The format is commit:file:rule:line, so a new key on the same line still fails the check.
+
+# A made-up Application Insights key that ships with the demo settings. It opens nothing, so there is nothing to rotate.
+baea290f27128e3d85bb9c890c560227622a7b02:src/ChatApp.AppHost/appsettings.json:generic-api-key:13

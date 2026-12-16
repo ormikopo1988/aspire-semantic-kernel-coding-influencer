@@ -8,12 +8,12 @@ namespace ChatApp.Infrastructure.Factories
     internal static class PluginFactory
     {
         public static Kernel GetAgentKernel(
-            Kernel kernel, 
-            AgentType agentType, 
+            Kernel kernel,
+            AgentType agentType,
             ILoggerFactory loggerFactory)
         {
             var agentKernel = kernel.Clone();
-            
+
             switch (agentType)
             {
                 case AgentType.Researcher:
@@ -21,7 +21,7 @@ namespace ChatApp.Infrastructure.Factories
                         loggerFactory.CreateLogger<GitHubPlugin>());
 
                     agentKernel.Plugins.AddFromObject(gitHubPlugin);
-                    
+
                     break;
             }
 

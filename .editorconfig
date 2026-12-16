@@ -1,0 +1,5 @@
+root = true
+
+# Matches .gitattributes. Without it, dotnet format on Windows expects CRLF and fails on a fresh checkout.
+[*.cs]
+end_of_line = lf

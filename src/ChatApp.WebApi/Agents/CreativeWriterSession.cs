@@ -39,30 +39,30 @@ public class CreativeWriterSession
         _editorAgent = editorAgent;
     }
 
-    internal async IAsyncEnumerable<AIChatCompletionDelta> 
+    internal async IAsyncEnumerable<AIChatCompletionDelta>
         ProcessStreamingRequestAsync(CreateWriterMessage createWriterRequest)
-    
+
     {
         // Create a conversation thread with the researcher agent
-        var researcherAgentThreadResponse = await 
+        var researcherAgentThreadResponse = await
             _agentsClient.CreateThreadAsync();
 
-        var researcherAgentThread = 
+        var researcherAgentThread =
             researcherAgentThreadResponse.Value;
 
         StringBuilder researchResults = new();
 
         await foreach (var response in _researcherAgent.InvokeAsync(
             thread: new AzureAIAgentThread(
-                _agentsClient, 
+                _agentsClient,
                 researcherAgentThread.Id),
             options: new AgentInvokeOptions
             {
                 KernelArguments = new KernelArguments
                 {
-                    { 
-                        "research_context", 
-                        createWriterRequest.ResearchContext 
+                    {
+                        "research_context",
+                        createWriterRequest.ResearchContext
                     }
                 }
             }))
@@ -80,9 +80,9 @@ public class CreativeWriterSession
         }
 
         // Create a conversation thread with the internal knowledge agent
-        var internalKnowledgeAgentThreadResponse = await 
+        var internalKnowledgeAgentThreadResponse = await
             _agentsClient.CreateThreadAsync();
-        var internalKnowledgeAgentThread = 
+        var internalKnowledgeAgentThread =
             internalKnowledgeAgentThreadResponse.Value;
 
         StringBuilder internalKnowledgeResults = new();
@@ -90,9 +90,9 @@ public class CreativeWriterSession
         await foreach (var response in _internalKnowledgeAgent
             .InvokeAsync(
                 thread: new AzureAIAgentThread(
-                    _agentsClient, 
+                    _agentsClient,
                     internalKnowledgeAgentThread.Id),
-                messages: 
+                messages:
                 [
                     new ChatMessageContent(
                         AuthorRole.Assistant,
@@ -102,9 +102,9 @@ public class CreativeWriterSession
                 {
                     KernelArguments = new KernelArguments
                     {
-                        { 
-                            "internal_knowledge_context", 
-                            createWriterRequest.InternalKnowledgeContext 
+                        {
+                            "internal_knowledge_context",
+                            createWriterRequest.InternalKnowledgeContext
                         }
                     }
                 }
@@ -131,7 +131,7 @@ public class CreativeWriterSession
         var chat = ChatFactory
             .CreateAgentGroupChat(
                 _kernel,
-                [ _writerAgent, _editorAgent ],
+                [_writerAgent, _editorAgent],
                 _writerAgent);
 
         await foreach (var response in chat.InvokeAsync())
@@ -145,7 +145,7 @@ public class CreativeWriterSession
         }
     }
 
-    public async Task CleanupSessionAsync() 
+    public async Task CleanupSessionAsync()
     {
         // Delete all agent threads from the session,
         // otherwise they will not be deleted on the backend of Azure AI Agents Service.
