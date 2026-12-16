@@ -362,7 +362,7 @@ Every step is one or more tickets. **(admin)** marks a step that needs admin rig
 | Point | What settles it | Owner (a person, or a role) | Status |
 | --- | --- | --- | --- |
 | A label added with the App's token starts the next workflow, and one added with `GITHUB_TOKEN` does not | Step 8, the tracer | Repository owner | Open |
-| On a personal repository, the owner can be given a bypass limited to pull requests | Step 4 | Repository owner | Accepted 2026-12-16 for the admin role, which only the owner holds (seen). The owner's first merge with it proves it |
+| On a personal repository, the owner can be given a bypass limited to pull requests | Step 4 | Repository owner | Settled 2026-12-16: the bypass goes to the admin role, which only the owner holds, and the owner merged [their own passing PR](https://github.com/ormikopo1988/aspire-semantic-kernel-coding-influencer/pull/51) with it (seen) |
 | Code-owner approval works in a ruleset here, and the App's approval does not satisfy it | Step 4 for the rule; step 12 with a PR the App opened | Repository owner | Half settled 2026-12-16: the rule is active and a PR waits for the approval (seen). The App's approval is still open |
 | The PR check can be tied to GitHub Actions as its source | Step 4 | Repository owner | Settled 2026-12-16: the rule names app 15368, GitHub Actions (seen) |
 | The harness sandbox with a strict network allowlist works on a hosted runner, and `dotnet` and `npm` work inside it | Step 9. If not, block other hosts with firewall rules on the runner | Repository owner | Open |
