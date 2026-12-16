@@ -10,11 +10,11 @@ var insights = builder.ExecutionContext.IsPublishMode
     : builder.AddConnectionString("chatappapplicationinsights", "APPLICATIONINSIGHTS_CONNECTION_STRING");
 
 var azureDeployment = Environment
-    .GetEnvironmentVariable("AzureDeployment") 
+    .GetEnvironmentVariable("AzureDeployment")
         ?? "chatdeploymentnew";
 
 var embeddingModelDeployment = Environment
-    .GetEnvironmentVariable("EmbeddingModelDeployment") 
+    .GetEnvironmentVariable("EmbeddingModelDeployment")
         ?? "text-embedding-3-large";
 
 var azureEndpoint = Environment
@@ -39,7 +39,7 @@ var vectorSearch = !builder.ExecutionContext.IsPublishMode && exisitingVectorSea
 
             searchService.Identity = new ManagedServiceIdentity
             {
-                ManagedServiceIdentityType = 
+                ManagedServiceIdentityType =
                     ManagedServiceIdentityType.SystemAssigned,
             };
 
@@ -66,10 +66,10 @@ var backend = builder.AddProject<Projects.ChatApp_WebApi>("backend")
     .WithEnvironment("VectorStoreCollectionName", vectorStoreCollectionName)
     .WithEnvironment("ConnectionStrings__openAi", agentModelDeployment.GetOutput("connectionString"))
     .WithEnvironment(
-        "ModelDeployment", 
+        "ModelDeployment",
         agentModelDeployment.GetOutput("modelDeployment"))
     .WithEnvironment(
-        "AIProjectConnectionString", 
+        "AIProjectConnectionString",
         agentModelDeployment.GetOutput("aiProjectConnectionString"))
     .WithExternalHttpEndpoints();
 

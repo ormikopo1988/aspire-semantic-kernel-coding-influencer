@@ -16,9 +16,9 @@ builder.AddServiceDefaults();
 builder.AddAzureOpenAIClient("openAi", configureSettings: settings =>
 {
     settings.Credential = new DefaultAzureCredential(
-        new DefaultAzureCredentialOptions 
-        { 
-            ExcludeVisualStudioCredential = true 
+        new DefaultAzureCredentialOptions
+        {
+            ExcludeVisualStudioCredential = true
         });
 });
 

@@ -40,7 +40,7 @@ namespace ChatApp.Infrastructure.Factories
             Kernel kernel,
             AgentType agentType,
             string modelDeployment,
-            IEnumerable<ToolDefinition>? tools = null, 
+            IEnumerable<ToolDefinition>? tools = null,
             ToolResources? toolResources = null)
         {
             var agentPromptTemplateConfig = SystemPromptFactory
@@ -61,17 +61,17 @@ namespace ChatApp.Infrastructure.Factories
                 agentsClient,
                 templateFactory: new LiquidPromptTemplateFactory(),
                 templateFormat: "liquid")
-                {
-                    Name = SystemPromptFactory.GetAgentName(agentType),
-                    Description = agentPromptTemplateConfig.Description,
-                    Instructions = $"""{agentPromptTemplateConfig.Template}""",
-                    Kernel = PluginFactory.GetAgentKernel(
+            {
+                Name = SystemPromptFactory.GetAgentName(agentType),
+                Description = agentPromptTemplateConfig.Description,
+                Instructions = $"""{agentPromptTemplateConfig.Template}""",
+                Kernel = PluginFactory.GetAgentKernel(
                         kernel,
                         agentType,
                         kernel.LoggerFactory),
-                    Arguments = CreateFunctionChoiceAutoBehavior(),
-                    LoggerFactory = kernel.LoggerFactory
-                };
+                Arguments = CreateFunctionChoiceAutoBehavior(),
+                LoggerFactory = kernel.LoggerFactory
+            };
         }
 
         private static KernelArguments CreateFunctionChoiceAutoBehavior()
