@@ -90,6 +90,21 @@ Under **Settings > Actions > General**, leave **Allow GitHub Actions to create a
 gh api "repos/{owner}/{repo}/actions/permissions/workflow" --jq .can_approve_pull_request_reviews
 ```
 
+In a public repository, GitHub blocks the event that starts the review, `pull_request_target`, until a policy allows it. Without the policy, the review ends in a startup failure. Private and internal repositories do not need it. This allows the event for the review's workflow only, and was done here on 2026-12-16:
+
+```powershell
+@'
+{
+  "name": "Review may start on pull_request_target",
+  "enforcement": "active",
+  "conditions": { "workflow_path": { "include": [".github/workflows/review.yml"], "exclude": [] } },
+  "rules": [{ "type": "restrict_action_events", "parameters": { "allowed_events": ["pull_request_target"] } }]
+}
+'@ | gh api -X POST "repos/{owner}/{repo}/actions/policies" --input -
+```
+
+It is listed under **Settings > Actions > Policies**.
+
 ## 7. Last check
 
 ```powershell
