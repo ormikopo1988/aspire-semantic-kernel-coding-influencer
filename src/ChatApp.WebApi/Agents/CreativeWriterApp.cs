@@ -20,12 +20,12 @@ public class CreativeWriterApp
         _defaultKernel = defaultKernel;
         _configuration = configuration;
         _aiProjectClient = new AIProjectClient(
-            configuration.GetValue<string>("AIProjectConnectionString")!, 
+            configuration.GetValue<string>("AIProjectConnectionString")!,
             new DefaultAzureCredential(
-                new DefaultAzureCredentialOptions 
-                { 
-                    ExcludeVisualStudioCredential = true 
-                }), 
+                new DefaultAzureCredentialOptions
+                {
+                    ExcludeVisualStudioCredential = true
+                }),
             new AIProjectClientOptions());
         _agentsClient = _aiProjectClient.GetAgentsClient();
     }
@@ -39,8 +39,8 @@ public class CreativeWriterApp
         // For production, you may want to create an agent once and reuse them.
         var researcherAgent = await CustomAgentFactory
             .CreateAzureAIAgentAsync(
-                _agentsClient, 
-                _defaultKernel, 
+                _agentsClient,
+                _defaultKernel,
                 AgentType.Researcher,
                 modelDeployment);
 
@@ -86,11 +86,11 @@ public class CreativeWriterApp
                 AgentType.Editor);
 
         return new CreativeWriterSession(
-            _defaultKernel, 
-            _agentsClient, 
-            researcherAgent, 
-            internalKnowledgeAgent, 
-            writerAgent, 
+            _defaultKernel,
+            _agentsClient,
+            researcherAgent,
+            internalKnowledgeAgent,
+            writerAgent,
             editorAgent);
     }
 }

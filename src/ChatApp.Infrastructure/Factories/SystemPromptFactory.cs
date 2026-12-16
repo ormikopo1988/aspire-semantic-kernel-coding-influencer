@@ -17,8 +17,8 @@ namespace ChatApp.Infrastructure.Factories
                 AgentType.Writer => "Writer",
                 AgentType.Editor => "Editor",
                 _ => throw new ArgumentOutOfRangeException(
-                    nameof(agentType), 
-                    agentType, 
+                    nameof(agentType),
+                    agentType,
                     null),
             };
         }

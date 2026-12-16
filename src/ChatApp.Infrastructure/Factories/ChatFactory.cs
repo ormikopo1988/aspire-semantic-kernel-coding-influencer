@@ -17,7 +17,7 @@ namespace ChatApp.Infrastructure.Factories
             {
                 LoggerFactory = kernel.LoggerFactory
             };
-            
+
             foreach (var agent in agents)
             {
                 agentGroupChat.AddAgent(agent);
