@@ -183,7 +183,7 @@ An area becomes **open** when at least three faults planted in it are tried, two
 Every task that runs an agent is three jobs on three separate runners (decided):
 
 1. **claim** holds the App token and no agent. It checks who started the run, claims the item and saves the input files.
-2. **agent** holds the model key and no App token. It hands over only a structured answer and its commits as a git bundle.
+2. **agent** holds the model key and no App token. It hands over only a structured answer, its commits as a git bundle, the cleaned transcript, the run's time and cost, and screenshots once UI tickets need them. Commits that hold a known form of secret are not handed over, because the bundle is public.
 3. **publish** holds the App token and no agent. It checks and carries out the result, and always releases the claim.
 
 Shared labels: `agent:in-progress` (the claim), `agent:blocked` (failed; the comment says which label to put back), `needs-a-human` (the factory has refused the item or stopped trying; the owner's next trigger clears it).
@@ -272,7 +272,7 @@ First tickets, in order: tests for `github-plugin`; the ESLint move to `eslint.c
 
 The factory's decisions are tested in one place: a snapshot goes in, a list of actions comes out. The code is TypeScript in `factory/`, with its own `package.json` (decided).
 
-- **Snapshot**: the event's name and sender id; the item's number, kind, author id, labels, body and title; who last added the trigger label and when; who edited the text and when; comments with author id and marker; for PRs, the head and base commits, branch repository, changed paths per commit and draft state; other items that hold a claim; the zones file; the try count and chain count.
+- **Snapshot**: the event's name and sender id; the item's number, kind, author id, labels, body and title; who last added the trigger label and when; who edited the text and when; comments with author id and marker; for PRs, the head and base commits, branch repository, draft state; after an agent, its job's result, its answer, the starting commit, and for each commit its parents, changed paths and file modes; other items that hold a claim; the zones file; the try count and chain count.
 - **Actions**: `claim`, `release`, `addLabel`, `removeLabel`, `comment`, `review` (comment only), `push`, `openDraftPr`, `markReady`, `createIssue`, `closeDuplicate`, `startWorkflow`. A refusal is `removeLabel`, `addLabel` and `comment`. Nothing else, and in particular no approve and no merge.
 - **Test cases**, run with Vitest:
   - claims an owner-labelled ticket;
@@ -301,10 +301,10 @@ The factory's decisions are tested in one place: a snapshot goes in, a list of a
 5. **Who writes, and what stops it approving or merging.** The App. Its code can only post a comment-type review and has no merge action. The rulesets below require the owner's approval.
 6. **Where the credentials live.** The App token exists only in the claim and publish jobs, on single steps. The model key exists only in the agent job. The agent step's environment is an allowlist: the model key, `HOME`, `PATH` and the toolchain's variables. Checkouts keep no credentials.
 7. **Agent-written files that token steps read.** The structured answer, the git bundle, the screenshots and the cleaned transcript, all as data. The item number, base commit, branch name and author come from the orchestrator or the API, never from the agent. Text posted under the App's name first loses HTML comments, closing keywords and mentions.
-8. **Paths no run may change.** The publish job checks every commit's paths before the push and refuses the whole push if one is closed:
-   - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
+8. **Paths no run may change.** The commits must form one line on the starting commit, without merges. The publish job checks every commit's paths before the push, without regard to capitals, and refuses the whole push if one is closed, has a name that some systems read differently, or is a link or a submodule. Closed are:
+   - the factory's rules: `.github/`, `factory/`, `.claude/`, `docs/factory/`, `.gitleaksignore` and `.gitleaks.toml`, any `CLAUDE.md` or `.claude/` below the root, and `src/ChatApp.Client/eslint.config.js` once it exists and is merged;
    - deployment: `infra/`, `azure.yaml`, `src/ChatApp.AppHost/`, except `src/ChatApp.AppHost/ChatApp.AppHost.csproj`, which upgrades need;
-   - `CLAUDE.md` and `docs/standards.md`, open to retro only.
+   - the root `CLAUDE.md` and `docs/standards.md`, open to retro only.
 9. **What the agent step can reach.** The model API, `registry.npmjs.org` and `api.nuget.org`, through the harness's sandbox with a strict allowlist. The sandbox covers shell commands only, not the harness's own file tools, so the agent gets no tool but Bash. No Azure access and no Azure credential, ever.
 10. **Who may start the orchestrator.** Only the owner may start a workflow by hand. The App may start the queue.
 11. **What watches the orchestration.** A daily sweep. It finds claims whose run has ended, waiting tickets nobody started, and failed runs, and reports them on one alarm ticket. If GitHub switches the sweep's schedule off, GitHub's own mail is the notice.
@@ -324,6 +324,7 @@ The owner uses the bypass on their own PRs, and on a factory PR where they pushe
 - The model key sits in the environment of the harness, which hides it from the commands it runs. Its sandbox is not a full security boundary (read), so a malicious package might still reach the key. The network allowlist, the separate workspace and its 50 USD limit bound the loss.
 - Transcript cleaning removes known secret patterns, not every possible secret. The jobs hold no other valuable secret beside the agent.
 - Whoever controls the owner's GitHub account controls the factory.
+- A claim stays if its runner dies, or if the publish job cannot start. The daily sweep releases it.
 - The zones script judges paths, not meaning.
 - No automated check covers real Azure behaviour. The owner checks it by hand, at least before merging the .NET upgrade.
 - After 60 quiet days the sweep can stop.

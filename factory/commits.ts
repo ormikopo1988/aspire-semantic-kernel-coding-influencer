@@ -23,7 +23,12 @@ export type Handover = {
 export const lintSettings = "src/ChatApp.Client/eslint.config.js";
 /** The instructions that agents work by. */
 const steeringFiles = ["CLAUDE.md", "docs/standards.md"];
-const closedPaths = [".github", "factory", ".claude", "docs/factory", "infra", "azure.yaml", "src/ChatApp.AppHost"];
+const closedPaths = [
+  ...[".github", "factory", ".claude", "docs/factory", "infra", "azure.yaml", "src/ChatApp.AppHost"],
+  ...[".gitleaksignore", ".gitleaks.toml"], // Either can silence the secret scan.
+];
+/** Closed in every folder below the root, for retro too: an agent that works there would follow them. */
+const closedNames = ["claude.md", ".claude"];
 /** Open although its folder is closed, because upgrades need it. In this spelling only. */
 const openFile = "src/ChatApp.AppHost/ChatApp.AppHost.csproj";
 
@@ -54,7 +59,9 @@ export function refuseCommits(
   ].map((path) => `${path.toLowerCase()}/`);
   // Without regard to capitals, as Windows and macOS compare paths. The slash lets a folder's own name match too.
   const isClosed = (path: string) =>
-    path !== openFile && closed.some((entry) => `${path.toLowerCase()}/`.startsWith(entry));
+    path !== openFile &&
+    (closed.some((entry) => `${path.toLowerCase()}/`.startsWith(entry)) ||
+      path.toLowerCase().split("/").slice(1).some((name) => closedNames.includes(name)));
 
   for (const { id, changes } of commits)
     for (const { path, mode } of changes) {

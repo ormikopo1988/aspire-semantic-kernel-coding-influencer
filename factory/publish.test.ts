@@ -106,6 +106,11 @@ test.for([
   "docs/factory/spec.md",
   "infra/main.bicep",
   "azure.yaml",
+  ".gitleaksignore",
+  ".gitleaks.toml",
+  "src/CLAUDE.md",
+  "src/ChatApp.Client/claude.md",
+  "src/ChatApp.Client/.claude/settings.json",
   "src/ChatApp.AppHost/Program.cs",
   "CLAUDE.md",
   "docs/standards.md",
@@ -134,6 +139,7 @@ test.for([
   "README.md",
   "docs/factory.md",
   "docs/agents/domain.md",
+  "docs/CLAUDE.md.txt",
   "src/infra/main.ts",
   "src/ChatApp.AppHost.Tests/Test.cs",
   "src/ChatApp.AppHost/ChatApp.AppHost.csproj",
@@ -153,7 +159,8 @@ test("opens the steering and standards files to retro, and to no other task", ()
   const tasks = ["tracer", "review", "implement", "retro"] as const;
   for (const path of ["CLAUDE.md", "docs/standards.md"])
     expect(tasks.filter((task) => accepts([commit(1, path)], { task }))).toEqual(["retro"]);
-  expect(accepts([commit(1, "factory/decide.ts")], { task: "retro" })).toBe(false);
+  for (const path of ["factory/decide.ts", "src/CLAUDE.md", "src/docs/CLAUDE.md/a"])
+    expect(accepts([commit(1, path)], { task: "retro" })).toBe(false);
 });
 
 test.for(["Factory/decide.ts", ".GITHUB/workflows/a.yml", "claude.md", "src/chatapp.apphost/ChatApp.AppHost.csproj"])(
