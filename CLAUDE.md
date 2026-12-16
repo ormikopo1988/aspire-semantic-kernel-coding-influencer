@@ -1,5 +1,5 @@
-## Canary (context-health signal)
-**Begin every single reply with "Orestis".** This is non‑negotiable — do it on every message without exception.
+## Session Health
+- Always start every response with a single 🐦 emoji (or your chosen name/marker) on the first line.
 
 ## Agent skills
 
